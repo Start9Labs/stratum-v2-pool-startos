@@ -1,5 +1,4 @@
 import { FileHelper, T, z } from '@start9labs/start-sdk'
-import { parse, stringify } from 'smol-toml'
 import { sdk } from '../sdk'
 import {
   bitcoinNetworks,
@@ -55,25 +54,29 @@ export const poolDefaults = shape.parse({})
 
 const invalidTomlMessage = 'Correct the TOML syntax in pool.toml.'
 
+const toml = FileHelper.toml(
+  { base: sdk.volumes.main, subpath: 'pool.toml' },
+  shape,
+)
+
 function parseToml(text: string) {
   try {
-    return { data: parse(text, { integersAsBigInt: 'asNeeded' }) }
+    return { data: toml.readData(text) }
   } catch {
     // Parser errors can quote the authority secret.
     return { data: null }
   }
 }
 
-// Quoted pool signatures must round-trip control characters.
 export const poolToml = FileHelper.raw(
-  { base: sdk.volumes.main, subpath: 'pool.toml' },
-  stringify,
+  toml.path,
+  toml.writeData,
   (text) => {
     const { data } = parseToml(text)
     if (data === null) throw new Error(invalidTomlMessage)
     return data
   },
-  (data) => shape.parse(data),
+  toml.validate,
 )
 
 const poolTomlText = FileHelper.string(poolToml.path)
