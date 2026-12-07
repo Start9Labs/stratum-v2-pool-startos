@@ -23,15 +23,13 @@ Don't trust `pool_sv2 --version` to tell you what an image contains — upstream
 ## Applying the bump
 
 1. Set the new tag in `dockerTag` in `startos/manifest/index.ts`.
-2. **Diff the config schema.** Upstream moves fields between releases without deprecation. `generatePoolToml` in `startos/utils.ts` renders `pool.toml` as a literal string, so a schema change is silent until the daemon refuses to start. The authority is the serde structs, not the example configs:
+2. **Diff the config schema** against `startos/fileModels/poolToml.ts`. If the new release needs changes to saved config, migrate `pool.toml` on upgrade. The authority is the serde structs, not the example configs:
 
    - `pool-apps/pool/src/lib/config.rs` — `PoolConfig`
    - `pool-apps/jd-server/src/lib/config.rs` — `JDSPartialConfig`, the `[jds]` section
    - `stratum-apps/src/tp_type.rs` — `TemplateProviderType`, including which Bitcoin Core IPC versions it accepts
 
-   `shares_per_minute` is an `f32` and rejects a bare integer, which is why the generator emits floats by hand.
-
-3. **Validate the rendered config against the new binary** before opening a PR. Render `pool.toml` with and without the `[jds]` section and run the binary against each — it parses the whole file before opening a socket, so a config error surfaces immediately, while a `CannotConnectToUnixSocket` error means the config was accepted:
+3. **Validate the package's config against the new binary** before opening a PR. Use `pool.toml` written by Configure with and without the `[jds]` section and run the binary against each — it parses the whole file before opening a socket, so a config error surfaces immediately, while a `CannotConnectToUnixSocket` error means the config was accepted:
 
    ```sh
    docker run --rm --network none --entrypoint /app/pool_sv2 \
@@ -40,5 +38,5 @@ Don't trust `pool_sv2 --version` to tell you what an image contains — upstream
 
    The log names the IPC socket path it resolved; check it matches `ipcSocketLink()` in `startos/utils.ts` for a non-mainnet network as well as mainnet.
 
-4. If the IPC schema version in `generatePoolToml` or the Bitcoin versions upstream accepts have moved, update `versionRange` in `startos/dependencies.ts` to match.
+4. If the IPC schema version in `startos/fileModels/poolToml.ts` or the Bitcoin versions upstream accepts have moved, update `versionRange` in `startos/dependencies.ts` to match.
 5. **Re-check the key encoding.** `generateAuthorityKeypair()` in `startos/utils.ts` reproduces `stratum-apps/src/key_utils/mod.rs`. If that module changes, confirm the generator still derives upstream's published example public key from its example secret key.

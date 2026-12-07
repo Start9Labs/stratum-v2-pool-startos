@@ -1,13 +1,11 @@
 import { manifest as bitcoinManifest } from 'bitcoin-core-startos/startos/manifest'
 import { dependencies } from './dependencies'
-import { poolToml } from './fileModels/poolToml'
-import { storeJson } from './fileModels/storeJson'
+import { readPoolForStartup } from './fileModels/poolToml'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
 import {
   bitcoindIpcMount,
   bitcoindSocketName,
-  generatePoolToml,
   ipcSocketLink,
   jdsPort,
   observePoolStdout,
@@ -17,30 +15,16 @@ import {
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info('Starting Stratum V2 Pool!')
 
-  const store = await storeJson.read().const(effects)
-  if (!store?.coinbaseRewardAddress) {
+  const pool = await readPoolForStartup(effects)
+  if (!pool?.coinbase_reward_script) {
     throw new Error(
       'Stratum V2 Pool is not configured — run the Configure action.',
     )
   }
-  if (!store.authorityPublicKey || !store.authoritySecretKey) {
+  if (!pool.authority_public_key || !pool.authority_secret_key) {
     throw new Error('The pool has no authority keypair.')
   }
   await dependencies.check(effects).then((r) => r.throwIfNotSatisfied())
-
-  await poolToml.write(
-    effects,
-    generatePoolToml({
-      authorityPublicKey: store.authorityPublicKey,
-      authoritySecretKey: store.authoritySecretKey,
-      coinbaseRewardAddress: store.coinbaseRewardAddress,
-      poolSignature: store.poolSignature,
-      network: store.bitcoinNetwork,
-      sharesPerMinute: store.sharesPerMinute,
-      maxPastJobs: store.maxPastJobs,
-      jdsEnabled: store.jdsEnabled,
-    }),
-  )
 
   const sub = sdk.SubContainer.of(
     effects,
@@ -62,7 +46,9 @@ export const main = sdk.setupMain(async ({ effects }) => {
     'pool-sub',
   )
 
-  const socketLink = ipcSocketLink(store.bitcoinNetwork)
+  const socketLink = ipcSocketLink(
+    pool.template_provider_type.BitcoinCoreIpc.network,
+  )
   let poolReady = false
 
   const daemons = sdk.Daemons.of(effects)
@@ -118,7 +104,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
       requires: ['link-ipc-socket'],
     })
 
-  return store.jdsEnabled
+  return pool.jds
     ? daemons.addHealthCheck('jds', {
         ready: {
           display: i18n('Job Declaration Server'),

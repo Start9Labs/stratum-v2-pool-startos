@@ -1,4 +1,4 @@
-import { storeJson } from './fileModels/storeJson'
+import { readJdsEnabled } from './fileModels/poolToml'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
 import {
@@ -59,7 +59,7 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
     await monitoringOrigin.export([monitoring]),
   ]
 
-  if (await storeJson.read((s) => s.jdsEnabled).const(effects)) {
+  if (await readJdsEnabled(effects)) {
     const jdsOrigin = await sdk.MultiHost.of(effects, jdsHostId).bindPort(
       jdsPort,
       {

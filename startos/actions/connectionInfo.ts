@@ -1,5 +1,5 @@
 import { T } from '@start9labs/start-sdk'
-import { storeJson } from '../fileModels/storeJson'
+import { poolToml } from '../fileModels/poolToml'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import {
@@ -67,8 +67,8 @@ export const connectionInfo = sdk.Action.withoutInput(
   }),
 
   async ({ effects }) => {
-    const store = await storeJson.read().once()
-    if (!store?.authorityPublicKey) {
+    const pool = await poolToml.read().once()
+    if (!pool?.authority_public_key) {
       throw new Error(i18n('The pool has no authority keypair.'))
     }
 
@@ -87,7 +87,7 @@ export const connectionInfo = sdk.Action.withoutInput(
             description: i18n(
               'Miners verify the pool against this key; it changes only when the key is rotated.',
             ),
-            value: store.authorityPublicKey,
+            value: pool.authority_public_key,
             copyable: true,
             qr: true,
             launchable: false,
@@ -98,7 +98,7 @@ export const connectionInfo = sdk.Action.withoutInput(
             i18n('Host and port for miners, translators, and JD clients.'),
             await addresses(effects, poolHostId, poolPort, poolInterfaceId),
           ),
-          ...(store.jdsEnabled
+          ...(pool.jds
             ? [
                 addressGroup(
                   i18n('Job Declaration Server'),

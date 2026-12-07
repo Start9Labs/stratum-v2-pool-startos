@@ -3,8 +3,9 @@
   "dependencies": {
     "@noble/curves": "^2.4.0",
     "@scure/base": "^2.4.0",
-    "@start9labs/start-sdk": "4.0.0",
-    "bitcoin-core-startos": "github:Start9Labs/bitcoin-core-startos#next/32.x"
+    "@start9labs/start-sdk": "4.1.0",
+    "bitcoin-core-startos": "github:Start9Labs/bitcoin-core-startos#next/32.x",
+    "smol-toml": "1.9.1"
   },
   "overrides": {
     "@start9labs/start-sdk": "$@start9labs/start-sdk"
