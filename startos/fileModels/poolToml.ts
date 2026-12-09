@@ -68,15 +68,18 @@ function parseToml(text: string) {
   }
 }
 
-export const poolToml = FileHelper.raw(
+export const poolToml = FileHelper.string<z.infer<typeof shape>, unknown>(
   toml.path,
-  toml.writeData,
-  (text) => {
-    const { data } = parseToml(text)
-    if (data === null) throw new Error(invalidTomlMessage)
-    return data
+  shape,
+  {
+    // Syntax errors abort edits without replacing the keypair or settings.
+    onRead: (text) => {
+      const { data } = parseToml(text)
+      if (data === null) throw new Error(invalidTomlMessage)
+      return data
+    },
+    onWrite: toml.writeData,
   },
-  toml.validate,
 )
 
 const poolTomlText = FileHelper.string(poolToml.path)
