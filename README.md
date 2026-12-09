@@ -44,19 +44,21 @@ One subcontainer, **`pool-sub`**, runs the `link-ipc-socket` oneshot and then th
 
 ## Volume and Data Layout
 
-One volume holds the settings, authority keypair, and solved-block files. Bitcoin's IPC directory is mounted in from the dependency.
+One volume holds `pool.toml` (the settings and authority keypair) and the solved-block files. Bitcoin's IPC directory is mounted in from the dependency.
 
 | Volume          | Mount point         | Purpose                                                                                                                                                                                                        |
 | --------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main`          | `/data`             | `store.json` (settings and the authority keypair), the rendered `pool.toml`, and `ipc/`, which holds the socket symlink and saved blocks in `[network/]solutions/`                                                                                            |
+| `main`          | `/data`             | `pool.toml` (settings and the authority keypair) and `ipc/`, which holds the socket symlink and saved blocks in `[network/]solutions/`                                                                                            |
 | `bitcoind:main` | `/mnt/bitcoind-ipc` | Bitcoin's IPC directory, read-only — it holds only the socket. The pool resolves its socket as `<data_dir>/[network/]node.sock`, so a oneshot symlinks that name under `/data/ipc` and `data_dir` points there |
 
 ## File Models
 
-Both files live on the volume. Only `store.json` records user intent; `pool.toml` is a rendered artifact and a hand edit to it is discarded.
+`pool.toml` is the package's only config file. Configure, Rotate Authority Key and the install-time keypair seed merge into it, preserving unmodeled keys in retained tables. A change to config values triggers a restart; startup never rewrites the file.
 
-- **`store.json`** — every Configure answer plus the authority keypair, and the only source of user intent. Written by the Configure and Rotate Authority Key actions, read reactively by `main`, so saving it restarts the daemon with the new settings. The keypair is seeded once at install and changes only when rotated.
-- **`pool.toml`** — regenerated from `store.json` on every start and overwritten wholesale. It is modelled as an opaque string rather than a TOML document because upstream types `shares_per_minute` as `f32` and rejects the bare integer a serializer emits for `6.0`. Fixed by the package and not exposed: `listen_address`, `cert_validity_sec`, `server_id`, `share_batch_size`, the extension lists, `monitoring_address`, and the template provider's `fee_threshold` and `min_interval`. The `[jds]` section exists only while the Job Declaration Server is enabled. Configure's optional past-job retention value is stored as `maxPastJobs`; a missing or null value omits `max_past_jobs` from the generated TOML and uses upstream's default without a data migration.
+- **Required by StartOS at startup:** `listen_address`, `monitoring_address` and (when JDS is enabled) `[jds].listen_address` must match the exported listeners. `BitcoinCoreIpc` must be the only template provider, with IPC `version` 31, `data_dir` set to `/data/ipc`, and a supported `network`. Saving Configure restores the managed fields in a valid Bitcoin IPC config. `monitoring_cache_refresh_secs` is also reset to 15 on writes.
+- **Set by Configure:** `coinbase_reward_script`, `pool_signature`, `shares_per_minute`, `max_past_jobs` (removed when left blank, so upstream's default applies), and the template provider's `network`. Disabling the Job Declaration Server removes the entire `[jds]` table, including custom settings in it.
+- **Set at install and by Rotate Authority Key:** `authority_public_key` and `authority_secret_key`.
+- **Defaulted, otherwise left alone:** `cert_validity_sec`, `server_id`, `share_batch_size`, the extension lists, and the template provider's `fee_threshold` and `min_interval`.
 
 ## Dependencies
 
@@ -76,15 +78,15 @@ Outbound, the pool reaches only Bitcoin's socket.
 
 ## Installation and First-Run Flow
 
-Install generates the authority keypair into `store.json`, raises the critical **Configure** task because the pool cannot start without a payout address, and — through the dependency declaration — raises Bitcoin's IPC task if IPC is off there. Saving Configure clears its task. Once Bitcoin is running with IPC on, the service starts; **Connection Info** then hands the operator what every miner needs.
+Install generates the authority keypair into `pool.toml`, raises the critical **Configure** task because the pool cannot start without a payout address, and — through the dependency declaration — raises Bitcoin's IPC task if IPC is off there. Saving Configure clears its task. Once Bitcoin is running with IPC on, the service starts; **Connection Info** then hands the operator what every miner needs.
 
 ## Actions
 
 Three user-facing actions; none is hidden.
 
-- **Configure** (`configure`) — run at install and whenever the payout address, network, pool signature, shares-per-minute target, past-job retention, or the Job Declaration Server toggle should change. Writes `store.json`; the daemon restarts with a re-rendered `pool.toml`, dropping every connected miner for a few seconds. Idempotent. Disabling the JDS unexports the `jds` interface as soon as the action saves.
-- **Connection Info** (`connection-info`) — run whenever a miner is being pointed at the pool. Reads `store.json` and the package's own hosts; changes nothing. Returns the authority public key and the non-local `host:port` pairs of the `pool` interface, plus the `jds` interface while enabled.
-- **Rotate Authority Key** (`rotate-authority-key`) — run when the secret key may have been exposed. Generates a fresh keypair into `store.json`; the daemon restarts and refuses every miner still holding the old public key. Returns the new public key. Safe to repeat; each run invalidates the previous key.
+- **Configure** (`configure`) — run at install and whenever the payout address, network, pool signature, shares-per-minute target, past-job retention, or the Job Declaration Server toggle should change. Merges into `pool.toml`; the daemon restarts, dropping every connected miner for a few seconds. Idempotent. Disabling the JDS unexports the `jds` interface as soon as the action saves.
+- **Connection Info** (`connection-info`) — run whenever a miner is being pointed at the pool. Reads `pool.toml` and the package's own hosts; changes nothing. Returns the authority public key and the non-local `host:port` pairs of the `pool` interface, plus the `jds` interface while enabled.
+- **Rotate Authority Key** (`rotate-authority-key`) — run when the secret key may have been exposed. Generates a fresh keypair into `pool.toml`; the daemon restarts and refuses every miner still holding the old public key. Returns the new public key. Safe to repeat; each run invalidates the previous key.
 
 ## Tasks
 
@@ -100,14 +102,14 @@ The checks distinguish a bound listener from a pool that has received mining wor
 
 ## Backups and Restore
 
-`sdk.Backups.ofVolumes('main')` — the volume is copied wholesale, so a restore brings back the settings and the authority keypair, and miners keep working against the same public key. Nothing is excluded. A restored instance needs Bitcoin present with IPC enabled before it can start; it re-renders `pool.toml` on its own.
+`sdk.Backups.ofVolumes('main')` — the volume is copied wholesale, so a restore brings back the settings and the authority keypair, and miners keep working against the same public key. Nothing is excluded. A restored instance needs Bitcoin present with IPC enabled before it can start; `pool.toml` comes back as it was.
 
 ## Limitations and Differences
 
 1. Only the Bitcoin Core IPC template provider is supported; upstream's `Sv2Tp` (a hosted or local SV2 Template Provider) is not offered, and Bitcoin must run on the same server.
 2. The Job Declaration Server is embedded in the pool and shares its keypair, coinbase script, and certificate validity; it cannot be pointed at a different node or run on its own.
-3. `supported_extensions` is fixed to Worker-Specific Hashrate Tracking and `required_extensions` to none.
-4. Upstream's `--log-file` option is not used; logs go to the service log only.
+3. `supported_extensions` defaults to Worker-Specific Hashrate Tracking and `required_extensions` to none.
+4. The package does not pass `--log-file`; logs go to the service log by default.
 5. The authority keypair is generated per install. Upstream's published example keypair is never used, so a miner following an upstream tutorial must take the key from Connection Info.
 6. Each downstream connection has one payout policy, bound by its first successful channel open. A later channel requesting different coinbase outputs is rejected with `incompatible-payout-mode`; miners sharing a translator connection must use the same policy.
 7. The package selects Bitcoin IPC schema 31. The embedded JDS validates declared jobs but cannot propagate solved blocks received through `PushSolution`: upstream requires Bitcoin IPC schema 32 for that path. This does not disable submission of solutions to the pool's own templates.
@@ -125,7 +127,6 @@ subcontainers:
 volumes:
   main: /data
 file_models:
-  - store.json
   - pool.toml
 startos_managed_env_vars: []
 dependencies: [bitcoind]
