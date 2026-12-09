@@ -46,6 +46,24 @@ const base58check = createBase58check((data: Uint8Array) =>
   createHash('sha256').update(data).digest(),
 )
 
+export function poolEnv(s: {
+  authorityPublicKey: string
+  authoritySecretKey: string
+  bitcoinNetwork: BitcoinNetwork
+  jdsEnabled: boolean
+}) {
+  return {
+    POOL__LISTEN_ADDRESS: `[::]:${poolPort}`,
+    POOL__AUTHORITY_PUBLIC_KEY: s.authorityPublicKey,
+    POOL__AUTHORITY_SECRET_KEY: s.authoritySecretKey,
+    POOL__MONITORING_ADDRESS: `0.0.0.0:${monitoringPort}`,
+    POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__VERSION: '31',
+    POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__NETWORK: s.bitcoinNetwork,
+    POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__DATA_DIR: ipcDataDir,
+    ...(s.jdsEnabled ? { POOL__JDS__LISTEN_ADDRESS: `[::]:${jdsPort}` } : {}),
+  }
+}
+
 export function generateAuthorityKeypair() {
   const secret = secp256k1.utils.randomSecretKey()
   const versioned = new Uint8Array(34)

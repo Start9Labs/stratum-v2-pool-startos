@@ -26,7 +26,7 @@ This pool builds its blocks from your own node, so **install Bitcoin 31.0:12 or 
 
 1. Open the **Configure** task shown after install and enter the **Pool Payout Address** — the Bitcoin address that receives blocks from miners who did not name their own. Set the **Bitcoin Network** to the one your node runs on, and adjust the pool signature, shares per minute, and Job Declaration Server toggle if you need to.
 2. Save. If Bitcoin's IPC socket is off, a task on Bitcoin asks you to enable it — complete it, then make sure Bitcoin is running.
-3. Start Stratum V2 Pool.
+3. Start Stratum V2 Pool. If Bitcoin isn't ready yet, the **Bitcoin** health check says what it still needs, and the pool starts serving work on its own once it is.
 4. Run **Connection Info** and give miners what it shows: the **Authority Public Key**, and the **Pool** address and port — plus the **Job Declaration Server** address and port for anyone declaring their own templates.
 
 If your miners are Stratum V1 hardware, put the **Stratum V2** service from the marketplace between them and this pool: its _Pool_ mode takes exactly the details from Connection Info, and its _Job Declaration with Pool_ mode adds the Job Declaration Server port.
@@ -45,6 +45,6 @@ The **Pool Server** health check waits for the initial block template and previo
 
 ## Limitations
 
-- Bitcoin must run on this same server with IPC enabled; the pool cannot use a remote node. If you edit `pool.toml` directly, keep the StartOS listener addresses and Bitcoin IPC layout. The pool will not start if they differ.
+- Bitcoin must run on this same server with IPC enabled; the pool cannot use a remote node.
 - The pool does not track or pay out shares. A block pays the address selected by the username of the miner that found it, in full or by the donation split that miner chose — there is no proportional payout across miners.
 - The Job Declaration Server validates jobs but cannot broadcast solved blocks sent through `PushSolution` with this package's Bitcoin IPC version 31. JD clients must broadcast their solved blocks through their own node. This restriction does not affect blocks mined from the pool's own templates.

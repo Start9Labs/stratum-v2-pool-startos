@@ -60,6 +60,15 @@ const dict = {
   'Waiting for a block template from Bitcoin': 75,
   'Past Jobs Per Channel': 76,
   'Leave blank for the upstream default. Increase to retain more jobs for late shares, using more memory. Avoid lowering retention when serving job-declaration clients.': 77,
+
+  // main.ts: the Bitcoin health check
+  Bitcoin: 78,
+  'Bitcoin is ready': 79,
+  'Install Bitcoin.': 80,
+  'Update Bitcoin to a version with IPC support.': 81,
+  'Start Bitcoin.': 82,
+  "Complete Bitcoin's task to enable IPC.": 83,
+  'Waiting for Bitcoin to be ready.': 84,
 } as const
 
 /**

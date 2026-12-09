@@ -1,4 +1,4 @@
-import { poolToml } from '../fileModels/poolToml'
+import { storeJson } from '../fileModels/storeJson'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import { generateAuthorityKeypair } from '../utils'
@@ -21,9 +21,9 @@ export const rotateAuthorityKey = sdk.Action.withoutInput(
 
   async ({ effects }) => {
     const { publicKey, secretKey } = generateAuthorityKeypair()
-    await poolToml.merge(effects, {
-      authority_public_key: publicKey,
-      authority_secret_key: secretKey,
+    await storeJson.merge(effects, {
+      authorityPublicKey: publicKey,
+      authoritySecretKey: secretKey,
     })
 
     return {

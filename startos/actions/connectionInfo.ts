@@ -1,5 +1,5 @@
 import { T } from '@start9labs/start-sdk'
-import { poolToml } from '../fileModels/poolToml'
+import { storeJson } from '../fileModels/storeJson'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import {
@@ -17,19 +17,17 @@ async function addresses(
   port: number,
   interfaceId: string,
 ) {
-  return (
-    (await sdk.host
-      .getOwn(effects, hostId, (host) =>
-        host?.bindings[port]?.interfaces[
-          interfaceId
-        ]?.addressInfo.nonLocal.hostnames.map((h) =>
-          h.hostname.includes(':')
-            ? `[${h.hostname}]:${h.port}`
-            : `${h.hostname}:${h.port}`,
-        ),
-      )
-      .once()) ?? []
-  )
+  return sdk.host
+    .getOwn(effects, hostId, (host) =>
+      host?.bindings[port]?.interfaces[
+        interfaceId
+      ]?.addressInfo.nonLocal.hostnames.map((h) =>
+        h.hostname.includes(':')
+          ? `[${h.hostname}]:${h.port}`
+          : `${h.hostname}:${h.port}`,
+      ),
+    )
+    .once()
 }
 
 const addressGroup = (
@@ -67,10 +65,16 @@ export const connectionInfo = sdk.Action.withoutInput(
   }),
 
   async ({ effects }) => {
-    const pool = await poolToml.read().once()
-    if (!pool?.authority_public_key) {
+    const store = await storeJson.read().once()
+    if (!store?.authorityPublicKey) {
       throw new Error(i18n('The pool has no authority keypair.'))
     }
+    const jdsAddresses = await addresses(
+      effects,
+      jdsHostId,
+      jdsPort,
+      jdsInterfaceId,
+    )
 
     return {
       version: '1' as const,
@@ -87,7 +91,7 @@ export const connectionInfo = sdk.Action.withoutInput(
             description: i18n(
               'Miners verify the pool against this key; it changes only when the key is rotated.',
             ),
-            value: pool.authority_public_key,
+            value: store.authorityPublicKey,
             copyable: true,
             qr: true,
             launchable: false,
@@ -96,16 +100,17 @@ export const connectionInfo = sdk.Action.withoutInput(
           addressGroup(
             i18n('Pool'),
             i18n('Host and port for miners, translators, and JD clients.'),
-            await addresses(effects, poolHostId, poolPort, poolInterfaceId),
+            (await addresses(effects, poolHostId, poolPort, poolInterfaceId)) ??
+              [],
           ),
-          ...(pool.jds
+          ...(jdsAddresses
             ? [
                 addressGroup(
                   i18n('Job Declaration Server'),
                   i18n(
                     'Host and port for JD clients declaring their own templates.',
                   ),
-                  await addresses(effects, jdsHostId, jdsPort, jdsInterfaceId),
+                  jdsAddresses,
                 ),
               ]
             : []),

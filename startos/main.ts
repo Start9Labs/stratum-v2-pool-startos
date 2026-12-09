@@ -1,6 +1,8 @@
 import { manifest as bitcoinManifest } from 'bitcoin-core-startos/startos/manifest'
-import { dependencies } from './dependencies'
+import type { T } from '@start9labs/start-sdk'
+import { bitcoinIpcReplayId, dependencies, raiseIpcTask } from './dependencies'
 import { readPoolForStartup } from './fileModels/poolToml'
+import { storeJson } from './fileModels/storeJson'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
 import {
@@ -9,49 +11,90 @@ import {
   ipcSocketLink,
   jdsPort,
   observePoolStdout,
+  poolEnv,
   poolPort,
 } from './utils'
+
+async function bitcoinReady(effects: T.Effects) {
+  const deps = await dependencies.check(effects, ['bitcoind'])
+  const notReady = (message: string) => ({
+    result: 'failure' as const,
+    message,
+  })
+  if (!deps.installedSatisfied('bitcoind')) {
+    return notReady(i18n('Install Bitcoin.'))
+  }
+  if (!deps.installedVersionSatisfied('bitcoind')) {
+    return notReady(i18n('Update Bitcoin to a version with IPC support.'))
+  }
+  if (!deps.runningSatisfied('bitcoind')) {
+    return notReady(i18n('Start Bitcoin.'))
+  }
+  const ipcTask = deps.infoFor('bitcoind').result.tasks[bitcoinIpcReplayId]
+  if (!ipcTask) {
+    // Dismissed: the user must still enable IPC, so put the prompt back.
+    await raiseIpcTask(effects)
+    return notReady(i18n('Waiting for Bitcoin to be ready.'))
+  }
+  if (ipcTask.active) {
+    return notReady(i18n("Complete Bitcoin's task to enable IPC."))
+  }
+  if (!deps.satisfied('bitcoind')) {
+    return notReady(i18n('Waiting for Bitcoin to be ready.'))
+  }
+  return { result: 'success' as const, message: i18n('Bitcoin is ready') }
+}
 
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info('Starting Stratum V2 Pool!')
 
+  const store = await storeJson.read().const(effects)
+  if (!store?.authorityPublicKey || !store.authoritySecretKey) {
+    throw new Error('The pool has no authority keypair.')
+  }
   const pool = await readPoolForStartup(effects)
-  if (!pool?.coinbase_reward_script) {
+  if (!pool?.configured) {
     throw new Error(
       'Stratum V2 Pool is not configured — run the Configure action.',
     )
   }
-  if (!pool.authority_public_key || !pool.authority_secret_key) {
-    throw new Error('The pool has no authority keypair.')
-  }
-  await dependencies.check(effects).then((r) => r.throwIfNotSatisfied())
 
   const sub = sdk.SubContainer.of(
     effects,
     { imageId: 'pool' },
-    sdk.Mounts.of()
-      .mountVolume({
-        volume: sdk.volumes.main,
-        subpath: null,
-        mountpoint: '/data',
-        readonly: false,
-      })
-      .mountDependency<typeof bitcoinManifest>({
-        dependencyId: 'bitcoind',
-        volumeId: 'main',
-        subpath: 'ipc',
-        mountpoint: bitcoindIpcMount,
-        readonly: true,
-      }),
+    sdk.Mounts.of().mountVolume({
+      volume: sdk.volumes.main,
+      subpath: null,
+      mountpoint: '/data',
+      readonly: false,
+    }),
     'pool-sub',
   )
+  const ipcMount = sdk.Mounts.of().mountDependency<typeof bitcoinManifest>({
+    dependencyId: 'bitcoind',
+    volumeId: 'main',
+    subpath: 'ipc',
+    mountpoint: bitcoindIpcMount,
+    readonly: true,
+  })
 
-  const socketLink = ipcSocketLink(
-    pool.template_provider_type.BitcoinCoreIpc.network,
-  )
+  const socketLink = ipcSocketLink(store.bitcoinNetwork)
+  const env = {
+    RUST_LOG: 'info',
+    ...poolEnv({
+      authorityPublicKey: store.authorityPublicKey,
+      authoritySecretKey: store.authoritySecretKey,
+      bitcoinNetwork: store.bitcoinNetwork,
+      jdsEnabled: pool.jdsEnabled,
+    }),
+  }
   let poolReady = false
 
   const daemons = sdk.Daemons.of(effects)
+    .addHealthCheck('bitcoin', {
+      ready: { display: i18n('Bitcoin'), fn: () => bitcoinReady(effects) },
+      requires: [],
+    })
     .addOneshot('link-ipc-socket', {
       subcontainer: sub,
       exec: {
@@ -62,17 +105,19 @@ export const main = sdk.setupMain(async ({ effects }) => {
         ],
         user: 'root',
       },
-      requires: [],
+      requires: ['bitcoin'],
     })
     .addDaemon('pool', {
       subcontainer: sub,
       exec: {
-        fn: async () => {
+        fn: async (subcontainer) => {
           poolReady = false
+          // Bitcoin can replace its IPC directory between readiness checks.
+          await subcontainer.mount(ipcMount)
           return {
             command: ['/app/pool_sv2', '-c', '/data/pool.toml'],
             cwd: '/app',
-            env: { RUST_LOG: 'info' },
+            env,
             onStdout: observePoolStdout(() => {
               poolReady = true
             }),
@@ -104,7 +149,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
       requires: ['link-ipc-socket'],
     })
 
-  return pool.jds
+  return pool.jdsEnabled
     ? daemons.addHealthCheck('jds', {
         ready: {
           display: i18n('Job Declaration Server'),

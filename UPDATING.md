@@ -29,14 +29,15 @@ Don't trust `pool_sv2 --version` to tell you what an image contains — upstream
    - `pool-apps/jd-server/src/lib/config.rs` — `JDSPartialConfig`, the `[jds]` section
    - `stratum-apps/src/tp_type.rs` — `TemplateProviderType`, including which Bitcoin Core IPC versions it accepts
 
-3. **Validate the package's config against the new binary** before opening a PR. Use `pool.toml` written by Configure with and without the `[jds]` section and run the binary against each — it parses the whole file before opening a socket, so a config error surfaces immediately, while a `CannotConnectToUnixSocket` error means the config was accepted:
+3. **Validate the package's config against the new binary** before opening a PR. Use a Configure-written `pool.toml` and a temporary `pool.env` with the host settings from `poolEnv` (`startos/utils.ts`). Run with `[jds]` and `POOL__JDS__LISTEN_ADDRESS`, then without either. The binary parses the whole file before opening a socket, so `CannotConnectToUnixSocket` means the config was accepted:
 
    ```sh
    docker run --rm --network none --entrypoint /app/pool_sv2 \
-     -v "$PWD/pool.toml:/cfg.toml:ro" stratumv2/pool_sv2:<tag> -c /cfg.toml
+     --env-file "$PWD/pool.env" -v "$PWD/pool.toml:/cfg.toml:ro" \
+     stratumv2/pool_sv2:<tag> -c /cfg.toml
    ```
 
    The log names the IPC socket path it resolved; check it matches `ipcSocketLink()` in `startos/utils.ts` for a non-mainnet network as well as mainnet.
 
-4. If the IPC schema version in `startos/fileModels/poolToml.ts` or the Bitcoin versions upstream accepts have moved, update `versionRange` in `startos/dependencies.ts` to match.
+4. If the IPC schema version in `poolEnv` (`startos/utils.ts`) or the Bitcoin versions upstream accepts have moved, update `versionRange` in `startos/dependencies.ts` to match.
 5. **Re-check the key encoding.** `generateAuthorityKeypair()` in `startos/utils.ts` reproduces `stratum-apps/src/key_utils/mod.rs`. If that module changes, confirm the generator still derives upstream's published example public key from its example secret key.
