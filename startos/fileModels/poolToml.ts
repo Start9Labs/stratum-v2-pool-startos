@@ -1,39 +1,21 @@
-import { FileHelper, T, z } from '@start9labs/start-sdk'
+import { FileHelper, TOML, utils, z, type T } from '@start9labs/start-sdk'
 import { sdk } from '../sdk'
-import {
-  bitcoinNetworks,
-  ipcDataDir,
-  jdsPort,
-  monitoringPort,
-  poolPort,
-  workerHashrateExtension,
-} from '../utils'
+import { workerHashrateExtension } from '../utils'
 
-const ipcShape = z.looseObject({
-  version: z.literal(31).catch(31),
-  network: z.enum(bitcoinNetworks).catch('mainnet'),
-  data_dir: z.literal(ipcDataDir).catch(ipcDataDir),
-  fee_threshold: z.number().catch(100),
-  min_interval: z.number().catch(5),
+const ipcTuning = z.looseObject({
+  fee_threshold: z
+    .union([z.number().int().nonnegative(), z.bigint().nonnegative()])
+    .catch(100),
+  min_interval: z.number().int().min(0).max(255).catch(5),
 })
-
-const templateProviderShape = z.looseObject({
-  BitcoinCoreIpc: ipcShape.catch(() => ipcShape.parse({})),
+const templateProvider = z.looseObject({
+  BitcoinCoreIpc: ipcTuning.catch(() => ipcTuning.parse({})),
 })
+const jdsTable = z.looseObject({})
 
-const jdsListen = `[::]:${jdsPort}`
-const jdsShape = z.looseObject({
-  listen_address: z.literal(jdsListen).catch(jdsListen),
-})
-
-const listenAddress = `[::]:${poolPort}`
-const monitoringAddress = `0.0.0.0:${monitoringPort}`
-
+// Mining settings only; the host's settings, keypair included, come from poolEnv.
 const shape = z.looseObject({
-  authority_public_key: z.string().catch(''),
-  authority_secret_key: z.string().catch(''),
   cert_validity_sec: z.number().int().catch(3600),
-  listen_address: z.literal(listenAddress).catch(listenAddress),
   coinbase_reward_script: z.string().catch(''),
   server_id: z.number().int().catch(1),
   pool_signature: z.string().catch('Stratum V2 Pool on StartOS'),
@@ -42,82 +24,136 @@ const shape = z.looseObject({
   max_past_jobs: z.number().int().positive().optional().catch(undefined),
   supported_extensions: z.array(z.number()).catch([workerHashrateExtension]),
   required_extensions: z.array(z.number()).catch([]),
-  monitoring_address: z.literal(monitoringAddress).catch(monitoringAddress),
-  monitoring_cache_refresh_secs: z.literal(15).catch(15),
-  template_provider_type: templateProviderShape.catch(() =>
-    templateProviderShape.parse({}),
+  monitoring_cache_refresh_secs: z.number().int().nonnegative().catch(15),
+  template_provider_type: templateProvider.catch(() =>
+    templateProvider.parse({}),
   ),
-  jds: jdsShape.optional().catch(undefined),
+  jds: jdsTable.optional().catch(undefined),
 })
 
 export const poolDefaults = shape.parse({})
 
-const invalidTomlMessage = 'Correct the TOML syntax in pool.toml.'
+type PoolSettings = z.infer<typeof shape>
 
 const toml = FileHelper.toml(
   { base: sdk.volumes.main, subpath: 'pool.toml' },
   shape,
 )
 
-function parseToml(text: string) {
-  try {
-    return { data: toml.readData(text) }
-  } catch {
-    // Parser errors can quote the authority secret.
-    return { data: null }
-  }
-}
-
-export const poolToml = FileHelper.string<z.infer<typeof shape>, unknown>(
-  toml.path,
-  shape,
-  {
-    // Syntax errors abort edits without replacing the keypair or settings.
-    onRead: (text) => {
-      const { data } = parseToml(text)
-      if (data === null) throw new Error(invalidTomlMessage)
-      return data
-    },
-    onWrite: toml.writeData,
-  },
-)
-
-const poolTomlText = FileHelper.string(poolToml.path)
-const runtimeLayout = z.looseObject({
-  listen_address: shape.shape.listen_address.unwrap(),
-  monitoring_address: shape.shape.monitoring_address.unwrap(),
-  template_provider_type: z.strictObject({
-    BitcoinCoreIpc: z.looseObject({
-      version: ipcShape.shape.version.unwrap(),
-      network: ipcShape.shape.network.unwrap(),
-      data_dir: ipcShape.shape.data_dir.unwrap(),
-    }),
-  }),
-  jds: z
-    .looseObject({ listen_address: jdsShape.shape.listen_address.unwrap() })
-    .optional(),
-})
-
-/** StartOS bindings and the IPC link must match the file the daemon reads. */
-export async function readPoolForStartup(effects: T.Effects) {
-  const file = await poolTomlText.read(parseToml).const(effects)
-  if (file === null) return null
-
-  const { data } = file
-  if (data === null) throw new Error(invalidTomlMessage)
-  if (!runtimeLayout.safeParse(data).success) {
-    throw new Error(
-      'pool.toml must use the StartOS listener addresses and Bitcoin IPC settings.',
+class InvalidPoolToml extends Error {
+  constructor(error: TOML.TomlError) {
+    super(
+      `Correct the TOML syntax in pool.toml at ${error.line}:${error.column}.`,
     )
   }
-  return poolToml.validate(data)
 }
 
-export function readJdsEnabled(effects: T.Effects) {
-  return poolTomlText
-    .read((text) => {
-      const { data } = parseToml(text)
-      return data !== null && !!poolToml.validate(data).jds
-    })
+// Parser errors can quote a legacy authority secret.
+function parsePoolToml(raw: string) {
+  try {
+    return TOML.parse(raw)
+  } catch (error) {
+    if (!(error instanceof TOML.TomlError)) throw error
+    throw new InvalidPoolToml(error)
+  }
+}
+
+export const poolToml = FileHelper.string<PoolSettings, unknown>(
+  toml.path,
+  shape,
+  { onRead: parsePoolToml, onWrite: toml.writeData },
+)
+
+// Upstream interprets top-level keys as case-insensitive paths.
+function rootKey(key: string) {
+  return key.split(/\.|\[/, 1)[0].toLowerCase()
+}
+
+function removeRoots(config: Record<string, unknown>, roots: string[]) {
+  for (const key of Object.keys(config)) {
+    if (roots.includes(rootKey(key))) delete config[key]
+  }
+}
+
+/** The JDS section enables its listener and StartOS interface. */
+export function hasJdsConfig(config: Record<string, unknown>) {
+  return Object.entries(config).some(([key, value]) => {
+    if (rootKey(key) !== 'jds') return false
+    return key.toLowerCase() !== 'jds' || jdsTable.safeParse(value).success
+  })
+}
+
+export function withJdsEnabled(config: PoolSettings, enabled: boolean) {
+  if (enabled) return hasJdsConfig(config) ? config : { ...config, jds: {} }
+  const next = { ...config }
+  removeRoots(next, ['jds'])
+  return next
+}
+
+export function poolMiningSettings(config: PoolSettings): PoolSettings {
+  const mining: PoolSettings = { ...config }
+  const ipc = { ...config.template_provider_type.BitcoinCoreIpc }
+  removeRoots(mining, [
+    'authority_public_key',
+    'authority_secret_key',
+    'listen_address',
+    'monitoring_address',
+    'template_provider_type',
+  ])
+  removeRoots(ipc, ['version', 'network', 'data_dir'])
+  for (const [key, value] of Object.entries(mining)) {
+    switch (key.toLowerCase()) {
+      case 'jds': {
+        const table = jdsTable.safeParse(value)
+        if (table.success) {
+          removeRoots(table.data, ['listen_address'])
+          mining[key] = table.data
+        }
+        break
+      }
+      case 'jds.listen_address':
+        delete mining[key]
+        break
+    }
+  }
+  return withJdsEnabled(
+    { ...mining, template_provider_type: { BitcoinCoreIpc: ipc } },
+    hasJdsConfig(config),
+  )
+}
+
+function watchPoolToml<A>(
+  effects: T.Effects,
+  select: (config: Record<string, unknown>) => A,
+) {
+  return FileHelper.string(poolToml.path)
+    .read(
+      (raw) => {
+        try {
+          return select(parsePoolToml(raw))
+        } catch (error) {
+          if (!(error instanceof InvalidPoolToml)) throw error
+          console.warn(error.message)
+          return error
+        }
+      },
+      (previous, next) =>
+        next instanceof InvalidPoolToml || utils.deepEqual(previous, next),
+    )
     .const(effects)
+}
+
+export async function readPoolForStartup(effects: T.Effects) {
+  const config = await watchPoolToml(effects, (config) => config)
+  if (config instanceof InvalidPoolToml) throw config
+  return (
+    config && {
+      configured: Boolean(poolToml.validate(config).coinbase_reward_script),
+      jdsEnabled: hasJdsConfig(config),
+    }
+  )
+}
+
+export async function watchJdsEnabled(effects: T.Effects) {
+  return (await watchPoolToml(effects, hasJdsConfig)) === true
 }

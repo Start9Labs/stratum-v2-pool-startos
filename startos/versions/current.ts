@@ -1,54 +1,64 @@
-import { FileHelper, IMPOSSIBLE, VersionInfo, z } from '@start9labs/start-sdk'
-import { rm } from 'node:fs/promises'
-import { toPoolSettings } from '../actions/configure'
-import { poolToml } from '../fileModels/poolToml'
-import { sdk } from '../sdk'
+import { IMPOSSIBLE, VersionInfo, z } from '@start9labs/start-sdk'
+import { poolMiningSettings, poolToml } from '../fileModels/poolToml'
+import { storeDefaults, storeJson } from '../fileModels/storeJson'
+import { bitcoinNetworks, generateAuthorityKeypair } from '../utils'
 
-// Before 0.9.2:2, only store.json is authoritative.
-const legacyStore = FileHelper.json(
-  { base: sdk.volumes.main, subpath: 'store.json' },
-  z.looseObject({
-    authorityPublicKey: z.string().nullable().catch(null),
-    authoritySecretKey: z.string().nullable().catch(null),
-    coinbaseRewardAddress: z.string().nullable().catch(null),
-    poolSignature: z.string().catch('Stratum V2 Pool on StartOS'),
-    bitcoinNetwork: z
-      .enum(['mainnet', 'testnet4', 'signet', 'regtest'])
-      .catch('mainnet'),
-    sharesPerMinute: z.number().catch(6),
-    maxPastJobs: z.number().int().positive().nullable().catch(null),
-    jdsEnabled: z.boolean().catch(true),
-  }),
-)
+const legacyPool = z.looseObject({
+  authority_public_key: z.string().min(1).optional().catch(undefined),
+  authority_secret_key: z.string().min(1).optional().catch(undefined),
+  template_provider_type: z
+    .looseObject({
+      BitcoinCoreIpc: z.looseObject({
+        network: z.enum(bitcoinNetworks).optional().catch(undefined),
+      }),
+    })
+    .optional()
+    .catch(undefined),
+})
 
 export const current = VersionInfo.of({
-  version: '0.9.2:2',
+  version: '0.9.2:3',
   releaseNotes: {
     en_US:
-      'Requires StartOS 0.4.3 or later. Changes made directly to pool.toml are now kept instead of being overwritten when the service starts.',
+      'Stratum V2 Pool now starts and reports what it is waiting for when Bitcoin is not installed, running or ready, then begins serving work once it is.',
     es_ES:
-      'Requiere StartOS 0.4.3 o posterior. Los cambios hechos directamente en pool.toml ahora se conservan en lugar de sobrescribirse al iniciar el servicio.',
+      'Stratum V2 Pool ahora se inicia e indica qué está esperando cuando Bitcoin no está instalado, en ejecución o listo, y empieza a servir trabajo en cuanto lo está.',
     de_DE:
-      'Erfordert StartOS 0.4.3 oder neuer. Änderungen, die direkt an pool.toml vorgenommen werden, bleiben jetzt erhalten, statt beim Start des Dienstes überschrieben zu werden.',
+      'Stratum V2 Pool startet jetzt und zeigt an, worauf es wartet, wenn Bitcoin nicht installiert, gestartet oder bereit ist, und beginnt, Arbeit zu verteilen, sobald es so weit ist.',
     pl_PL:
-      'Wymaga StartOS 0.4.3 lub nowszego. Zmiany wprowadzone bezpośrednio w pool.toml są teraz zachowywane, zamiast być nadpisywane przy uruchomieniu usługi.',
+      'Stratum V2 Pool uruchamia się teraz i pokazuje, na co czeka, gdy Bitcoin nie jest zainstalowany, uruchomiony ani gotowy, a zaczyna dostarczać pracę, gdy tylko będzie.',
     fr_FR:
-      "Nécessite StartOS 0.4.3 ou une version ultérieure. Les modifications apportées directement à pool.toml sont désormais conservées au lieu d'être écrasées au démarrage du service.",
+      "Stratum V2 Pool démarre désormais et indique ce qu'il attend lorsque Bitcoin n'est pas installé, démarré ou prêt, puis commence à distribuer du travail dès qu'il l'est.",
   },
   migrations: {
     up: async ({ effects }) => {
-      const legacy = await legacyStore.read().once()
-      if (!legacy) return
-
-      await poolToml.write(
-        effects,
-        poolToml.validate({
-          ...toPoolSettings(legacy),
-          authority_public_key: legacy.authorityPublicKey ?? undefined,
-          authority_secret_key: legacy.authoritySecretKey ?? undefined,
-        }),
-      )
-      await rm(legacyStore.path)
+      await poolToml.update(effects, async (config) => {
+        // The store owns the identity once written, including on migration retries.
+        if (!(await storeJson.read().once())) {
+          const legacy = legacyPool.parse(config ?? {})
+          const {
+            authority_public_key: publicKey,
+            authority_secret_key: secretKey,
+          } = legacy
+          if (Boolean(publicKey) !== Boolean(secretKey)) {
+            throw new Error(
+              'Restore the complete authority keypair in pool.toml before updating.',
+            )
+          }
+          const keys =
+            publicKey && secretKey
+              ? { publicKey, secretKey }
+              : generateAuthorityKeypair()
+          await storeJson.merge(effects, {
+            authorityPublicKey: keys.publicKey,
+            authoritySecretKey: keys.secretKey,
+            bitcoinNetwork:
+              legacy.template_provider_type?.BitcoinCoreIpc.network ??
+              storeDefaults.bitcoinNetwork,
+          })
+        }
+        return config && poolMiningSettings(config)
+      })
     },
     down: IMPOSSIBLE,
   },

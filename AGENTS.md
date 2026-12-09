@@ -34,6 +34,7 @@ verified, tried, and decided belongs in the commit message and the PR body.
 
 ## This repo
 
-- **Merge into the live `pool.toml`; never regenerate it at startup.** Before 0.9.2:2 `store.json` owns the settings; the migration replaces the old rendered file.
+- **Merge into the live `pool.toml`; never regenerate it at startup.**
+- **Pass StartOS listener addresses, keys and Bitcoin IPC wiring through `poolEnv`.** Upstream merges the environment into its TOML input; an omitted env var cannot clear a table.
 - **Never fall back to upstream's published example keypair, and never log the secret half.** `generateAuthorityKeypair()` must keep SRI's encoding — base58check of the bare secret, and of the x-only public key behind a little-endian u16 version 1; check it against upstream's example pair after touching it.
 - **Mount Bitcoin's `ipc` directory, not its socket, and keep the `link-ipc-socket` oneshot.** A dependency mount is always a directory, and upstream looks for `<data_dir>/[<network>/]node.sock` while Bitcoin publishes `bitcoin-core.sock`; `ipcSocketLink()` must reproduce that layout exactly, or the pool fails at connect time.

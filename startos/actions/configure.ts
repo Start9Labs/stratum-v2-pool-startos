@@ -1,4 +1,10 @@
-import { poolDefaults, poolToml } from '../fileModels/poolToml'
+import {
+  hasJdsConfig,
+  poolDefaults,
+  poolToml,
+  withJdsEnabled,
+} from '../fileModels/poolToml'
+import { storeDefaults, storeJson } from '../fileModels/storeJson'
 import { i18n } from '../i18n'
 import { requireConfigureReplayId } from '../init/taskRequireConfigure'
 import { sdk } from '../sdk'
@@ -35,7 +41,7 @@ export const inputSpec = InputSpec.of({
     description: i18n(
       'Must match the network your Bitcoin node runs on.\n- Mainnet: the real Bitcoin network\n- Testnet4: the public test network; its coins have no value\n- Signet: a test network whose blocks are signed by a central party; its coins have no value\n- Regtest: a private test network for development',
     ),
-    default: poolDefaults.template_provider_type.BitcoinCoreIpc.network,
+    default: storeDefaults.bitcoinNetwork,
     values: {
       mainnet: i18n('Mainnet'),
       testnet4: i18n('Testnet4'),
@@ -76,21 +82,17 @@ export const inputSpec = InputSpec.of({
 type Config = typeof inputSpec._TYPE
 
 export function toPoolSettings(
-  input: Omit<Config, 'coinbaseRewardAddress'> & {
+  input: Pick<Config, 'poolSignature' | 'sharesPerMinute' | 'maxPastJobs'> & {
     coinbaseRewardAddress: string | null
   },
 ) {
   return {
     coinbase_reward_script: input.coinbaseRewardAddress
       ? `addr(${input.coinbaseRewardAddress})`
-      : undefined,
+      : poolDefaults.coinbase_reward_script,
     pool_signature: input.poolSignature,
     shares_per_minute: input.sharesPerMinute,
     max_past_jobs: input.maxPastJobs ?? undefined,
-    template_provider_type: {
-      BitcoinCoreIpc: { network: input.bitcoinNetwork },
-    },
-    jds: input.jdsEnabled ? {} : undefined,
   }
 }
 
@@ -110,14 +112,15 @@ export const configure = sdk.Action.withInput(
 
   async ({ effects }) => {
     const p = await poolToml.read().once()
+    const s = await storeJson.read().once()
     return {
       coinbaseRewardAddress:
         p?.coinbase_reward_script.match(/^addr\((.*)\)$/)?.[1] || undefined,
       poolSignature: p?.pool_signature,
-      bitcoinNetwork: p?.template_provider_type.BitcoinCoreIpc.network,
+      bitcoinNetwork: s?.bitcoinNetwork,
       sharesPerMinute: p?.shares_per_minute,
       maxPastJobs: p ? (p.max_past_jobs ?? null) : undefined,
-      jdsEnabled: p ? !!p.jds : undefined,
+      jdsEnabled: p ? hasJdsConfig(p) : undefined,
     }
   },
 
@@ -125,7 +128,13 @@ export const configure = sdk.Action.withInput(
     if (!new RegExp(bitcoinAddress).test(input.coinbaseRewardAddress)) {
       throw new Error(i18n('Must be a Bitcoin address.'))
     }
-    await poolToml.merge(effects, toPoolSettings(input))
+    await poolToml.update(effects, (config) =>
+      withJdsEnabled(
+        { ...(config ?? poolDefaults), ...toPoolSettings(input) },
+        input.jdsEnabled,
+      ),
+    )
+    await storeJson.merge(effects, { bitcoinNetwork: input.bitcoinNetwork })
     await sdk.action.clearTask(effects, requireConfigureReplayId)
   },
 )
