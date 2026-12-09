@@ -24,7 +24,7 @@ Three interfaces are exposed: **Pool**, which miners connect to; **Job Declarati
 
 This pool builds its blocks from your own node, so **install Bitcoin 31.0:12 or later first**.
 
-1. Open the **Configure** task shown after install and enter the **Pool Payout Address** — the Bitcoin address that receives blocks from miners who did not name their own. Set the **Bitcoin Network** to the one your node runs on, and adjust the pool signature, shares per minute, and Job Declaration Server toggle if you need to.
+1. Open the **Configure** task shown after install and enter the **Pool Payout Address** — the mainnet Bitcoin address that receives blocks from miners who did not name their own. Adjust the pool signature, shares per minute, and Job Declaration Server toggle if you need to.
 2. Save. If Bitcoin's IPC socket is off, a task on Bitcoin asks you to enable it — complete it, then make sure Bitcoin is running.
 3. Start Stratum V2 Pool. If Bitcoin isn't ready yet, the **Bitcoin** health check says what it still needs, and the pool starts serving work on its own once it is.
 4. Run **Connection Info** and give miners what it shows: the **Authority Public Key**, and the **Pool** address and port — plus the **Job Declaration Server** address and port for anyone declaring their own templates.
@@ -39,12 +39,13 @@ The **Pool Server** health check waits for the initial block template and previo
 
 ### Actions
 
-- **Configure** — change the payout address, network, pool signature, shares per minute, past-job retention, or the Job Declaration Server toggle. The pool restarts with the new settings. Turning off the Job Declaration Server removes any custom settings for it in `pool.toml`. Leave **Past Jobs Per Channel** blank unless you need to tune late-share handling. Increasing it retains more old jobs but uses more memory; avoid lowering retention when serving job-declaration clients.
+- **Configure** — change the payout address, pool signature, shares per minute, past-job retention, or the Job Declaration Server toggle. The pool restarts with the new settings. Turning off the Job Declaration Server removes any custom settings for it in `pool.toml`. Leave **Past Jobs Per Channel** blank unless you need to tune late-share handling. Increasing it retains more old jobs but uses more memory; avoid lowering retention when serving job-declaration clients.
 - **Connection Info** — the authority public key and the addresses miners need. Run it whenever you add a miner.
 - **Rotate Authority Key** — generates a new keypair. Every miner keeps the old public key until you give it the new one, and is refused until then, so do this only when you mean to.
 
 ## Limitations
 
+- The pool runs on mainnet only; test networks aren't supported yet.
 - Bitcoin must run on this same server with IPC enabled; the pool cannot use a remote node.
 - The pool does not track or pay out shares. A block pays the address selected by the username of the miner that found it, in full or by the donation split that miner chose — there is no proportional payout across miners.
 - The Job Declaration Server validates jobs but cannot broadcast solved blocks sent through `PushSolution` with this package's Bitcoin IPC version 31. JD clients must broadcast their solved blocks through their own node. This restriction does not affect blocks mined from the pool's own templates.

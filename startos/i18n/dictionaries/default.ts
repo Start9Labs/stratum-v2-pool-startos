@@ -24,18 +24,12 @@ const dict = {
 
   // actions/configure.ts
   Configure: 40,
-  'Set the payout address, network, and pool settings.': 41,
+  'Set the payout address and pool settings.': 41,
   'Pool Payout Address': 42,
-  'Bitcoin address that receives a block when the miner who found it did not name a payout address of its own, and the pool share of any donation.': 43,
-  'Must be a Bitcoin address.': 44,
+  'Mainnet Bitcoin address that receives a block when the miner who found it did not name a payout address of its own, and the pool share of any donation.': 43,
+  'Must be a mainnet Bitcoin address.': 44,
   'Pool Signature': 45,
   'Short label embedded in the blocks this pool mines.': 46,
-  'Bitcoin Network': 47,
-  'Must match the network your Bitcoin node runs on.\n- Mainnet: the real Bitcoin network\n- Testnet4: the public test network; its coins have no value\n- Signet: a test network whose blocks are signed by a central party; its coins have no value\n- Regtest: a private test network for development': 48,
-  Mainnet: 49,
-  Testnet4: 50,
-  Signet: 51,
-  Regtest: 52,
   'Shares Per Minute': 53,
   'Target share submission rate per miner; the pool adjusts difficulty to hold it.': 54,
   'Accept block templates that miners build from their own node. Turning it off removes the Job Declaration Server interface.': 55,
@@ -69,6 +63,8 @@ const dict = {
   'Start Bitcoin.': 82,
   "Complete Bitcoin's task to enable IPC.": 83,
   'Waiting for Bitcoin to be ready.': 84,
+  'Run Configure and enter a mainnet Bitcoin payout address.': 85,
+  'Run Configure to fix the payout setting in pool.toml.': 86,
 } as const
 
 /**
