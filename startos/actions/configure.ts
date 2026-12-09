@@ -3,29 +3,27 @@ import {
   poolDefaults,
   poolToml,
   withJdsEnabled,
+  withRewardScript,
 } from '../fileModels/poolToml'
-import { storeDefaults, storeJson } from '../fileModels/storeJson'
 import { i18n } from '../i18n'
 import { requireConfigureReplayId } from '../init/taskRequireConfigure'
 import { sdk } from '../sdk'
+import { mainnetAddressPattern, rewardAddressFromScript } from '../utils'
 
 const { InputSpec, Value } = sdk
-
-const bitcoinAddress =
-  '^([13mn2][a-km-zA-HJ-NP-Z1-9]{25,39}|(bc|tb|bcrt)1[a-z0-9]{6,90})$'
 
 export const inputSpec = InputSpec.of({
   coinbaseRewardAddress: Value.text({
     name: i18n('Pool Payout Address'),
     description: i18n(
-      'Bitcoin address that receives a block when the miner who found it did not name a payout address of its own, and the pool share of any donation.',
+      'Mainnet Bitcoin address that receives a block when the miner who found it did not name a payout address of its own, and the pool share of any donation.',
     ),
     required: true,
     default: null,
     patterns: [
       {
-        regex: bitcoinAddress,
-        description: i18n('Must be a Bitcoin address.'),
+        regex: mainnetAddressPattern.source,
+        description: i18n('Must be a mainnet Bitcoin address.'),
       },
     ],
   }),
@@ -35,19 +33,6 @@ export const inputSpec = InputSpec.of({
     required: true,
     default: poolDefaults.pool_signature,
     maxLength: 32,
-  }),
-  bitcoinNetwork: Value.select({
-    name: i18n('Bitcoin Network'),
-    description: i18n(
-      'Must match the network your Bitcoin node runs on.\n- Mainnet: the real Bitcoin network\n- Testnet4: the public test network; its coins have no value\n- Signet: a test network whose blocks are signed by a central party; its coins have no value\n- Regtest: a private test network for development',
-    ),
-    default: storeDefaults.bitcoinNetwork,
-    values: {
-      mainnet: i18n('Mainnet'),
-      testnet4: i18n('Testnet4'),
-      signet: i18n('Signet'),
-      regtest: i18n('Regtest'),
-    },
   }),
   sharesPerMinute: Value.number({
     name: i18n('Shares Per Minute'),
@@ -101,7 +86,7 @@ export const configure = sdk.Action.withInput(
 
   async ({ effects }) => ({
     name: i18n('Configure'),
-    description: i18n('Set the payout address, network, and pool settings.'),
+    description: i18n('Set the payout address and pool settings.'),
     warning: null,
     allowedStatuses: 'any',
     group: null,
@@ -112,12 +97,10 @@ export const configure = sdk.Action.withInput(
 
   async ({ effects }) => {
     const p = await poolToml.read().once()
-    const s = await storeJson.read().once()
     return {
       coinbaseRewardAddress:
-        p?.coinbase_reward_script.match(/^addr\((.*)\)$/)?.[1] || undefined,
+        rewardAddressFromScript(p?.coinbase_reward_script) || undefined,
       poolSignature: p?.pool_signature,
-      bitcoinNetwork: s?.bitcoinNetwork,
       sharesPerMinute: p?.shares_per_minute,
       maxPastJobs: p ? (p.max_past_jobs ?? null) : undefined,
       jdsEnabled: p ? hasJdsConfig(p) : undefined,
@@ -125,16 +108,20 @@ export const configure = sdk.Action.withInput(
   },
 
   async ({ effects, input }) => {
-    if (!new RegExp(bitcoinAddress).test(input.coinbaseRewardAddress)) {
-      throw new Error(i18n('Must be a Bitcoin address.'))
+    if (!mainnetAddressPattern.test(input.coinbaseRewardAddress)) {
+      throw new Error(i18n('Must be a mainnet Bitcoin address.'))
     }
+    const { coinbase_reward_script: rewardScript, ...settings } =
+      toPoolSettings(input)
     await poolToml.update(effects, (config) =>
       withJdsEnabled(
-        { ...(config ?? poolDefaults), ...toPoolSettings(input) },
+        withRewardScript(
+          { ...(config ?? poolDefaults), ...settings },
+          rewardScript,
+        ),
         input.jdsEnabled,
       ),
     )
-    await storeJson.merge(effects, { bitcoinNetwork: input.bitcoinNetwork })
     await sdk.action.clearTask(effects, requireConfigureReplayId)
   },
 )

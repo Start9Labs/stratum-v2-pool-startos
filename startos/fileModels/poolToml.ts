@@ -1,4 +1,5 @@
 import { FileHelper, TOML, utils, z, type T } from '@start9labs/start-sdk'
+import { i18n } from '../i18n'
 import { sdk } from '../sdk'
 import { workerHashrateExtension } from '../utils'
 
@@ -12,11 +13,12 @@ const templateProvider = z.looseObject({
   BitcoinCoreIpc: ipcTuning.catch(() => ipcTuning.parse({})),
 })
 const jdsTable = z.looseObject({})
+const rewardScriptKey = 'coinbase_reward_script'
 
 // Mining settings only; the host's settings, keypair included, come from poolEnv.
 const shape = z.looseObject({
   cert_validity_sec: z.number().int().catch(3600),
-  coinbase_reward_script: z.string().catch(''),
+  [rewardScriptKey]: z.string().catch(''),
   server_id: z.number().int().catch(1),
   pool_signature: z.string().catch('Stratum V2 Pool on StartOS'),
   shares_per_minute: z.number().catch(6),
@@ -73,6 +75,13 @@ function removeRoots(config: Record<string, unknown>, roots: string[]) {
   for (const key of Object.keys(config)) {
     if (roots.includes(rootKey(key))) delete config[key]
   }
+}
+
+export function withRewardScript(config: PoolSettings, script: string) {
+  const next = { ...config }
+  removeRoots(next, [rewardScriptKey])
+  next[rewardScriptKey] = script
+  return next
 }
 
 /** The JDS section enables its listener and StartOS interface. */
@@ -146,12 +155,20 @@ function watchPoolToml<A>(
 export async function readPoolForStartup(effects: T.Effects) {
   const config = await watchPoolToml(effects, (config) => config)
   if (config instanceof InvalidPoolToml) throw config
-  return (
-    config && {
-      configured: Boolean(poolToml.validate(config).coinbase_reward_script),
-      jdsEnabled: hasJdsConfig(config),
-    }
-  )
+  if (!config) return null
+  if (
+    Object.keys(config).some(
+      (key) => key !== rewardScriptKey && rootKey(key) === rewardScriptKey,
+    )
+  ) {
+    throw new Error(
+      i18n('Run Configure to fix the payout setting in pool.toml.'),
+    )
+  }
+  return {
+    rewardScript: poolToml.validate(config)[rewardScriptKey],
+    jdsEnabled: hasJdsConfig(config),
+  }
 }
 
 export async function watchJdsEnabled(effects: T.Effects) {

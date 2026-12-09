@@ -9,10 +9,12 @@ import {
   bitcoindIpcMount,
   bitcoindSocketName,
   ipcSocketLink,
+  mainnetAddressPattern,
   jdsPort,
   observePoolStdout,
   poolEnv,
   poolPort,
+  rewardAddressFromScript,
 } from './utils'
 
 async function bitcoinReady(effects: T.Effects) {
@@ -53,9 +55,18 @@ export const main = sdk.setupMain(async ({ effects }) => {
     throw new Error('The pool has no authority keypair.')
   }
   const pool = await readPoolForStartup(effects)
-  if (!pool?.configured) {
+  if (!pool?.rewardScript) {
     throw new Error(
       'Stratum V2 Pool is not configured — run the Configure action.',
+    )
+  }
+  const rewardAddress = rewardAddressFromScript(pool.rewardScript)
+  if (
+    rewardAddress !== undefined &&
+    !mainnetAddressPattern.test(rewardAddress)
+  ) {
+    throw new Error(
+      i18n('Run Configure and enter a mainnet Bitcoin payout address.'),
     )
   }
 
@@ -78,13 +89,11 @@ export const main = sdk.setupMain(async ({ effects }) => {
     readonly: true,
   })
 
-  const socketLink = ipcSocketLink(store.bitcoinNetwork)
   const env = {
     RUST_LOG: 'info',
     ...poolEnv({
       authorityPublicKey: store.authorityPublicKey,
       authoritySecretKey: store.authoritySecretKey,
-      bitcoinNetwork: store.bitcoinNetwork,
       jdsEnabled: pool.jdsEnabled,
     }),
   }
@@ -101,7 +110,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
         command: [
           'sh',
           '-c',
-          `mkdir -p "$(dirname "${socketLink}")" && ln -sfn "${bitcoindIpcMount}/${bitcoindSocketName}" "${socketLink}"`,
+          `mkdir -p "$(dirname "${ipcSocketLink}")" && ln -sfn "${bitcoindIpcMount}/${bitcoindSocketName}" "${ipcSocketLink}"`,
         ],
         user: 'root',
       },

@@ -26,19 +26,21 @@ export const bitcoindIpcMount = '/mnt/bitcoind-ipc'
 export const bitcoindSocketName = 'bitcoin-core.sock'
 export const ipcDataDir = '/data/ipc'
 
-export const bitcoinNetworks = [
-  'mainnet',
-  'testnet4',
-  'signet',
-  'regtest',
-] as const
-export type BitcoinNetwork = (typeof bitcoinNetworks)[number]
+// The pool does not enforce the network of its coinbase address.
+export const mainnetAddressPattern =
+  /^(?:[13][a-km-zA-HJ-NP-Z1-9]{25,39}|bc1[a-z0-9]{6,90}|BC1[A-Z0-9]{6,90})$/
 
-export function ipcSocketLink(network: BitcoinNetwork): string {
-  return network === 'mainnet'
-    ? `${ipcDataDir}/node.sock`
-    : `${ipcDataDir}/${network}/node.sock`
+export function rewardAddressFromScript(script: string | undefined) {
+  const match = script?.match(
+    /^addr(?:\(([^()]*)\)|\{([^{}]*)\})(?:#[a-z0-9]{8})?$/,
+  )
+  return match?.[1] ?? match?.[2]
 }
+
+// Every package that satisfies the bitcoind dependency runs mainnet; other
+// networks need their own Bitcoin package (Start9Labs/stratum-v2-startos#16).
+export const bitcoinNetwork = 'mainnet'
+export const ipcSocketLink = `${ipcDataDir}/node.sock`
 
 // SRI's key encoding: base58check of the bare 32-byte secret, and of the
 // x-only public key behind a little-endian u16 version 1.
@@ -49,7 +51,6 @@ const base58check = createBase58check((data: Uint8Array) =>
 export function poolEnv(s: {
   authorityPublicKey: string
   authoritySecretKey: string
-  bitcoinNetwork: BitcoinNetwork
   jdsEnabled: boolean
 }) {
   return {
@@ -58,7 +59,7 @@ export function poolEnv(s: {
     POOL__AUTHORITY_SECRET_KEY: s.authoritySecretKey,
     POOL__MONITORING_ADDRESS: `0.0.0.0:${monitoringPort}`,
     POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__VERSION: '31',
-    POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__NETWORK: s.bitcoinNetwork,
+    POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__NETWORK: bitcoinNetwork,
     POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__DATA_DIR: ipcDataDir,
     ...(s.jdsEnabled ? { POOL__JDS__LISTEN_ADDRESS: `[::]:${jdsPort}` } : {}),
   }
