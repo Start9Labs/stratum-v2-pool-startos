@@ -63,7 +63,7 @@ StartOS passes the listener addresses, authority keypair, and Bitcoin IPC layout
 
 ## Dependencies
 
-**`bitcoind` (Bitcoin 31.0:12 or later) or `bitcoind-testnet` (Bitcoin (testnet4) 31.3:0 or later on 31.x, or 32.1:3 or later), whichever the Bitcoin Network setting selects.** Both are declared optional so only the selected one is a dependency; the **Bitcoin** check links to GitHub releases when `bitcoind-testnet` is missing or too old. The pool builds every block template from the selected node over its IPC socket, so it needs Bitcoin running and healthy, mounts its IPC directory read-only at `/mnt/bitcoind-ipc`, and raises a task on Bitcoin to enable IPC (see [Tasks](#tasks)). An unmet dependency never stops the service: the **Bitcoin** health check names what is missing and the pool waits on it, starting by itself once Bitcoin is ready and stopping again if Bitcoin goes away. The pool launcher binds the current IPC directory on every launch attempt. The pool binds its listener before receiving a template but accepts miners only after receiving both the initial template and previous-block hash; it exits when the IPC socket cannot be opened.
+**`bitcoind` (Bitcoin 31.0:12 or later) or `bitcoind-testnet` (Bitcoin (testnet4) 31.3:0 or later on 31.x, or 32.1:3 or later), whichever the Bitcoin Network setting selects.** Both are declared optional so only the selected one is a dependency; the **Bitcoin** check tells the user to add its developer's registry, [registry.testnet4.info](https://registry.testnet4.info), when `bitcoind-testnet` is missing or too old. The pool builds every block template from the selected node over its IPC socket, so it needs Bitcoin running and healthy, mounts its IPC directory read-only at `/mnt/bitcoind-ipc`, and raises a task on Bitcoin to enable IPC (see [Tasks](#tasks)). An unmet dependency never stops the service: the **Bitcoin** health check names what is missing and the pool waits on it, starting by itself once Bitcoin is ready and stopping again if Bitcoin goes away. The pool launcher binds the current IPC directory on every launch attempt. The pool binds its listener before receiving a template but accepts miners only after receiving both the initial template and previous-block hash; it exits when the IPC socket cannot be opened.
 
 ## Network Access and Interfaces
 
@@ -109,7 +109,7 @@ The checks distinguish a bound listener from a pool that has received mining wor
 
 ## Limitations and Differences
 
-1. Mainnet and testnet4 only. Testnet4 uses the separate Bitcoin (testnet4) service (`bitcoind-testnet`, from [remcoros/bitcoind-testnet4-startos](https://github.com/remcoros/bitcoind-testnet4-startos/releases), not in a StartOS registry); signet and regtest have no StartOS Bitcoin package.
+1. Mainnet and testnet4 only. Testnet4 uses the separate Bitcoin (testnet4) service (`bitcoind-testnet`, from its developer's registry, [registry.testnet4.info](https://registry.testnet4.info)); signet and regtest have no StartOS Bitcoin package.
 2. Only the Bitcoin Core IPC template provider is supported; upstream's `Sv2Tp` (a hosted or local SV2 Template Provider) is not offered, and Bitcoin must run on the same server.
 3. The Job Declaration Server is embedded in the pool and shares its keypair, coinbase script, and certificate validity; it cannot be pointed at a different node or run on its own.
 4. `supported_extensions` defaults to Worker-Specific Hashrate Tracking and `required_extensions` to none.
