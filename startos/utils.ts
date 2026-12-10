@@ -40,10 +40,10 @@ export function rewardAddressFromScript(script: string | undefined) {
 const testnetIpcVersions = { v31: '31.3:0', v32: '32.1:3' } as const
 const testnetIpcRange = `(>=${testnetIpcVersions.v31} && <32.0.0:0) || >=${testnetIpcVersions.v32}`
 const testnetSetupMessage = i18n(
-  'Install or update Bitcoin (testnet4) from ${url}: ${v31} or later on 31.x, or ${v32} or later',
+  'Add the registry ${url} in System → Registries, then install or update Bitcoin (testnet4): ${v31} or later on 31.x, or ${v32} or later',
   {
     ...testnetIpcVersions,
-    url: 'https://github.com/remcoros/bitcoind-testnet4-startos/releases',
+    url: 'https://registry.testnet4.info',
   },
 )
 
