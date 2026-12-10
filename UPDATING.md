@@ -37,7 +37,7 @@ Don't trust `pool_sv2 --version` to tell you what an image contains — upstream
      stratumv2/pool_sv2:<tag> -c /cfg.toml
    ```
 
-   The log names the IPC socket path it resolved; check it matches `ipcSocketLink` in `startos/utils.ts`.
+   The log names the IPC socket path it resolved; check it matches the network's `socketLink` in `bitcoinNetworks` (`startos/utils.ts`), for testnet4 as well as mainnet.
 
-4. If the IPC schema version in `poolEnv` (`startos/utils.ts`) or the Bitcoin versions upstream accepts have moved, update `versionRange` in `startos/dependencies.ts` to match.
+4. If upstream changes its Bitcoin IPC compatibility, update the schema version in `poolEnv` and the affected dependency's version range in `bitcoinNetworks` (`startos/utils.ts`).
 5. **Re-check the key encoding.** `generateAuthorityKeypair()` in `startos/utils.ts` reproduces `stratum-apps/src/key_utils/mod.rs`. If that module changes, confirm the generator still derives upstream's published example public key from its example secret key.

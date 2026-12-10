@@ -26,3 +26,16 @@ export const bitcoinDescription = {
   pl_PL: 'Tworzy szablony bloków, które pula dostarcza koparkom.',
   fr_FR: 'Construit les modèles de bloc que le pool distribue aux mineurs.',
 }
+
+export const bitcoinTestnetDescription = {
+  en_US:
+    'Builds the block templates the pool serves on testnet4, when Bitcoin Network is set to Testnet4.',
+  es_ES:
+    'Construye las plantillas de bloque que el pool sirve en testnet4, cuando la Red de Bitcoin es Testnet4.',
+  de_DE:
+    'Erstellt die Block-Vorlagen, die der Pool auf testnet4 liefert, wenn das Bitcoin-Netzwerk auf Testnet4 steht.',
+  pl_PL:
+    'Tworzy szablony bloków, które pula dostarcza w sieci testnet4, gdy Sieć Bitcoin to Testnet4.',
+  fr_FR:
+    'Construit les modèles de bloc que le pool distribue sur testnet4, lorsque le Réseau Bitcoin est Testnet4.',
+}
