@@ -49,21 +49,21 @@ Two volumes: the pool's own files, and the package's state, which no daemon moun
 | Volume          | Mount point         | Purpose                                                                                                                                                                                                        |
 | --------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `main`          | `/data`             | `pool.toml` (mining settings) and `ipc/`, which holds the socket symlink and saved blocks in `solutions/`                                                                                            |
-| `startos`       | not mounted         | `store.json`: the authority keypair                                                                                                                         |
-| `bitcoind:main` | `/mnt/bitcoind-ipc` | Bitcoin's IPC directory, read-only — it holds only the socket. The pool resolves its mainnet socket as `<data_dir>/node.sock`, so a oneshot symlinks that name under `/data/ipc` and `data_dir` points there |
+| `startos`       | not mounted         | `store.json`: the authority keypair and Bitcoin network |
+| `bitcoind:main` or `bitcoind-testnet:main` | `/mnt/bitcoind-ipc` | The selected Bitcoin package's IPC directory, read-only — it holds only the socket. The pool resolves its socket as `<data_dir>/node.sock` on mainnet and `<data_dir>/testnet4/node.sock` on testnet4, so a oneshot symlinks that name under `/data/ipc` and `data_dir` points there |
 
 ## File Models
 
 StartOS passes the listener addresses, authority keypair, and Bitcoin IPC layout as `POOL__*` environment variables. It passes the JDS listener address only when `pool.toml` enables the JDS.
 
 - **`pool.toml`** (`main`) — mining settings only, never rewritten on startup. Configure merges in `coinbase_reward_script`, `pool_signature`, `shares_per_minute` and `max_past_jobs` (removed when left blank, so upstream's default applies). `cert_validity_sec`, `server_id`, `share_batch_size`, the extension lists, `monitoring_cache_refresh_secs`, and Bitcoin IPC template tuning (`fee_threshold`, `min_interval`) are defaulted and otherwise left alone. The presence of `[jds]` enables the JDS listener and interface. The table can also tune JDS extensions. A syntax error alone doesn't reload or stop the pool.
-- **`store.json`** (`startos`) — the keypair, generated at install and replaced by Rotate Authority Key.
+- **`store.json`** (`startos`) — the keypair, generated at install and replaced by Rotate Authority Key, and the Bitcoin network (`mainnet` or `testnet4`), which picks the Bitcoin package, the socket path and the network passed to the pool.
 
-`main` watches both files for config changes and restarts the daemon. The pool starts only with one payout setting under the exact `coinbase_reward_script` key. Configure replaces any alternate spellings. If the script names an address, it must be on mainnet.
+`main` watches both files for config changes and restarts the daemon. The pool starts only with one payout setting under the exact `coinbase_reward_script` key. Configure replaces any alternate spellings. If the script names an address, it must be on the selected Bitcoin network.
 
 ## Dependencies
 
-**`bitcoind`, required — Bitcoin 31.0:12 or later.** The pool builds every block template from the local node over its IPC socket, so it needs Bitcoin running and healthy, mounts its IPC directory read-only at `/mnt/bitcoind-ipc`, and raises a task on Bitcoin to enable IPC (see [Tasks](#tasks)). The user-facing name is Bitcoin. An unmet dependency never stops the service: the **Bitcoin** health check names what is missing and the pool waits on it, starting by itself once Bitcoin is ready and stopping again if Bitcoin goes away. The pool launcher binds the current IPC directory on every launch attempt. The pool binds its listener before receiving a template but accepts miners only after receiving both the initial template and previous-block hash; it exits when the IPC socket cannot be opened.
+**`bitcoind` (Bitcoin 31.0:12 or later) or `bitcoind-testnet` (Bitcoin (testnet4) 32.1:3 or later), whichever the Bitcoin Network setting selects.** Both are declared optional so only the selected one is a dependency; the **Bitcoin** check links to GitHub releases when `bitcoind-testnet` is missing or too old. The pool builds every block template from the selected node over its IPC socket, so it needs Bitcoin running and healthy, mounts its IPC directory read-only at `/mnt/bitcoind-ipc`, and raises a task on Bitcoin to enable IPC (see [Tasks](#tasks)). An unmet dependency never stops the service: the **Bitcoin** health check names what is missing and the pool waits on it, starting by itself once Bitcoin is ready and stopping again if Bitcoin goes away. The pool launcher binds the current IPC directory on every launch attempt. The pool binds its listener before receiving a template but accepts miners only after receiving both the initial template and previous-block hash; it exits when the IPC socket cannot be opened.
 
 ## Network Access and Interfaces
 
@@ -85,7 +85,7 @@ Install generates the authority keypair into `store.json`, raises the critical *
 
 Three user-facing actions; none is hidden.
 
-- **Configure** (`configure`) — run at install and whenever the payout address, pool signature, shares-per-minute target, past-job retention, or the Job Declaration Server toggle should change. The payout address must be a mainnet Bitcoin address. Updates `pool.toml`; the daemon restarts, dropping every connected miner for a few seconds. Turning the JDS on adds `[jds]` if absent. Turning it off removes the table and any custom JDS settings.
+- **Configure** (`configure`) — run at install and whenever the payout address, Bitcoin network, pool signature, shares-per-minute target, past-job retention, or the Job Declaration Server toggle should change. Bitcoin Network offers Mainnet and Testnet4, and the payout address must be on the selected network. Saves the network to `store.json` and the mining settings to `pool.toml`; the daemon restarts, dropping connected miners. Turning the JDS on adds `[jds]` if absent. Turning it off removes the table and any custom JDS settings.
 - **Connection Info** (`connection-info`) — run whenever a miner is being pointed at the pool. Reads `store.json` and the package's own hosts; changes nothing. Returns the authority public key and the non-local `host:port` pairs of the `pool` interface, plus the `jds` interface while enabled.
 - **Rotate Authority Key** (`rotate-authority-key`) — run when the secret key may have been exposed. Generates a fresh keypair into `store.json`; the daemon restarts and refuses every miner still holding the old public key. Returns the new public key. Safe to repeat; each run invalidates the previous key.
 
@@ -109,7 +109,7 @@ The checks distinguish a bound listener from a pool that has received mining wor
 
 ## Limitations and Differences
 
-1. Mainnet only: every package that satisfies the Bitcoin dependency is a mainnet node.
+1. Mainnet and testnet4 only. Testnet4 uses the separate Bitcoin (testnet4) service (`bitcoind-testnet`, from [remcoros/bitcoind-testnet4-startos](https://github.com/remcoros/bitcoind-testnet4-startos/releases), not in a StartOS registry); signet and regtest have no StartOS Bitcoin package.
 2. Only the Bitcoin Core IPC template provider is supported; upstream's `Sv2Tp` (a hosted or local SV2 Template Provider) is not offered, and Bitcoin must run on the same server.
 3. The Job Declaration Server is embedded in the pool and shares its keypair, coinbase script, and certificate validity; it cannot be pointed at a different node or run on its own.
 4. `supported_extensions` defaults to Worker-Specific Hashrate Tracking and `required_extensions` to none.
@@ -133,9 +133,9 @@ volumes:
   startos: null # not mounted
 file_models:
   - pool.toml # main, mining settings and JDS enablement
-  - store.json # startos, keypair
+  - store.json # startos, keypair and Bitcoin network
 startos_managed_env_vars: [POOL__*] # host settings; override pool.toml
-dependencies: [bitcoind]
+dependencies: [bitcoind, bitcoind-testnet] # whichever Bitcoin Network selects
 interfaces:
   pool: { type: p2p, port: 3333 }
   jds: { type: p2p, port: 3334 } # only while the Job Declaration Server is enabled

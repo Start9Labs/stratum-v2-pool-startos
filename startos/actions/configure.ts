@@ -8,7 +8,13 @@ import {
 import { i18n } from '../i18n'
 import { requireConfigureReplayId } from '../init/taskRequireConfigure'
 import { sdk } from '../sdk'
-import { mainnetAddressPattern, rewardAddressFromScript } from '../utils'
+import { storeJson } from '../fileModels/storeJson'
+import {
+  bitcoinNetworks,
+  defaultBitcoinNetwork,
+  rewardAddressFromScript,
+  type BitcoinNetwork,
+} from '../utils'
 
 const { InputSpec, Value } = sdk
 
@@ -16,16 +22,30 @@ export const inputSpec = InputSpec.of({
   coinbaseRewardAddress: Value.text({
     name: i18n('Pool Payout Address'),
     description: i18n(
-      'Mainnet Bitcoin address that receives a block when the miner who found it did not name a payout address of its own, and the pool share of any donation.',
+      'Bitcoin address on the selected network that receives a block when the miner who found it did not name a payout address of its own, and the pool share of any donation.',
     ),
     required: true,
     default: null,
     patterns: [
       {
-        regex: mainnetAddressPattern.source,
-        description: i18n('Must be a mainnet Bitcoin address.'),
+        // Either network's form; the save checks it against the selected network.
+        regex: Object.values(bitcoinNetworks)
+          .map(({ addressPattern }) => addressPattern.source)
+          .join('|'),
+        description: i18n('Must be a Bitcoin address on the selected network.'),
       },
     ],
+  }),
+  bitcoinNetwork: Value.select({
+    name: i18n('Bitcoin Network'),
+    description: i18n(
+      'The network your Bitcoin node runs on.\n- Mainnet: the real Bitcoin network, using the Bitcoin service\n- Testnet4: the public test network, whose coins have no value, using the separate Bitcoin (testnet4) service',
+    ),
+    default: defaultBitcoinNetwork,
+    values: {
+      mainnet: i18n('Mainnet'),
+      testnet4: i18n('Testnet4'),
+    } satisfies Record<BitcoinNetwork, string>,
   }),
   poolSignature: Value.text({
     name: i18n('Pool Signature'),
@@ -86,7 +106,7 @@ export const configure = sdk.Action.withInput(
 
   async ({ effects }) => ({
     name: i18n('Configure'),
-    description: i18n('Set the payout address and pool settings.'),
+    description: i18n('Set the payout address, network, and pool settings.'),
     warning: null,
     allowedStatuses: 'any',
     group: null,
@@ -100,6 +120,8 @@ export const configure = sdk.Action.withInput(
     return {
       coinbaseRewardAddress:
         rewardAddressFromScript(p?.coinbase_reward_script) || undefined,
+      bitcoinNetwork:
+        (await storeJson.read((s) => s.bitcoinNetwork).once()) ?? undefined,
       poolSignature: p?.pool_signature,
       sharesPerMinute: p?.shares_per_minute,
       maxPastJobs: p ? (p.max_past_jobs ?? null) : undefined,
@@ -108,8 +130,14 @@ export const configure = sdk.Action.withInput(
   },
 
   async ({ effects, input }) => {
-    if (!mainnetAddressPattern.test(input.coinbaseRewardAddress)) {
-      throw new Error(i18n('Must be a mainnet Bitcoin address.'))
+    if (
+      !bitcoinNetworks[input.bitcoinNetwork].addressPattern.test(
+        input.coinbaseRewardAddress,
+      )
+    ) {
+      throw new Error(
+        i18n('Must be a Bitcoin address on the selected network.'),
+      )
     }
     const { coinbase_reward_script: rewardScript, ...settings } =
       toPoolSettings(input)
@@ -122,6 +150,7 @@ export const configure = sdk.Action.withInput(
         input.jdsEnabled,
       ),
     )
+    await storeJson.merge(effects, { bitcoinNetwork: input.bitcoinNetwork })
     await sdk.action.clearTask(effects, requireConfigureReplayId)
   },
 )

@@ -1,37 +1,50 @@
 import type { T } from '@start9labs/start-sdk'
 import { ipc } from 'bitcoin-core-startos/startos/actions/ipc'
+import { storeJson } from './fileModels/storeJson'
 import { i18n } from './i18n'
-import { bitcoinDescription } from './manifest/i18n'
 import { sdk } from './sdk'
+import { bitcoinNetworks, type BitcoinNetwork } from './utils'
 
-export const bitcoinIpcReplayId = 'bitcoind:ipc'
+export const ipcReplayId = (network: BitcoinNetwork) =>
+  `${bitcoinNetworks[network].dependencyId}:${ipc.id}`
 
-// Important, not critical: a critical dependency task would stop this service
-// before its Bitcoin health check could say what to do. Important tasks can be
-// dismissed, so the health check re-raises it whenever it is missing.
-export const raiseIpcTask = (effects: T.Effects) =>
-  sdk.action.createTask(effects, 'bitcoind', ipc, 'important', {
-    replayId: bitcoinIpcReplayId,
-    input: {
-      kind: 'partial',
-      accept: [{ enableIpc: true }],
-      set: { enableIpc: true },
+// Both dependencies accept the same IPC action input.
+// A critical task would block the Bitcoin health check.
+export const raiseIpcTask = (effects: T.Effects, network: BitcoinNetwork) =>
+  sdk.action.createTask(
+    effects,
+    bitcoinNetworks[network].dependencyId,
+    ipc,
+    'important',
+    {
+      replayId: ipcReplayId(network),
+      input: {
+        kind: 'partial',
+        accept: [{ enableIpc: true }],
+        set: { enableIpc: true },
+      },
+      when: { condition: 'input-not-matches', once: false },
+      reason: i18n(
+        'The pool reads block templates from Bitcoin over its IPC socket.',
+      ),
     },
-    when: { condition: 'input-not-matches', once: false },
-    reason: i18n(
-      'The pool reads block templates from Bitcoin over its IPC socket.',
-    ),
-  })
+  )
 
-const bitcoind = sdk.Dependency.required('bitcoind', {
-  description: bitcoinDescription,
-  metadata: {
-    title: 'Bitcoin',
-    icon: 'https://raw.githubusercontent.com/Start9Labs/bitcoin-core-startos/feec0b1dae42961a257948fe39b40caf8672fce1/dep-icon.svg',
-  },
-  versionRange: '>=31.0:12',
-  kind: 'running',
-  healthChecks: ['bitcoind'],
-}).withInit(raiseIpcTask)
+function bitcoinDependency(network: BitcoinNetwork) {
+  const { dependencyId, dependency } = bitcoinNetworks[network]
+  return sdk.Dependency.optional(dependencyId, {
+    ...dependency,
+    kind: 'running',
+    healthChecks: ['bitcoind'],
+    enabled: async ({ effects }) => {
+      const selected = await storeJson
+        .read((s) => s.bitcoinNetwork)
+        .const(effects)
+      return selected === network
+    },
+  }).withInit((effects) => raiseIpcTask(effects, network))
+}
 
-export const dependencies = sdk.Dependencies.of().addDependency(bitcoind)
+export const dependencies = sdk.Dependencies.of()
+  .addDependency(bitcoinDependency('mainnet'))
+  .addDependency(bitcoinDependency('testnet4'))

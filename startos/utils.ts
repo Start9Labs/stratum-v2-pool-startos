@@ -1,6 +1,8 @@
 import { createHash } from 'crypto'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { createBase58check } from '@scure/base'
+import { i18n } from './i18n'
+import { bitcoinDescription, bitcoinTestnetDescription } from './manifest/i18n'
 
 // Downstream listener that translators and JD clients connect to.
 export const poolPort = 3333
@@ -26,10 +28,6 @@ export const bitcoindIpcMount = '/mnt/bitcoind-ipc'
 export const bitcoindSocketName = 'bitcoin-core.sock'
 export const ipcDataDir = '/data/ipc'
 
-// The pool does not enforce the network of its coinbase address.
-export const mainnetAddressPattern =
-  /^(?:[13][a-km-zA-HJ-NP-Z1-9]{25,39}|bc1[a-z0-9]{6,90}|BC1[A-Z0-9]{6,90})$/
-
 export function rewardAddressFromScript(script: string | undefined) {
   const match = script?.match(
     /^addr(?:\(([^()]*)\)|\{([^{}]*)\})(?:#[a-z0-9]{8})?$/,
@@ -37,10 +35,56 @@ export function rewardAddressFromScript(script: string | undefined) {
   return match?.[1] ?? match?.[2]
 }
 
-// Every package that satisfies the bitcoind dependency runs mainnet; other
-// networks need their own Bitcoin package (Start9Labs/stratum-v2-startos#16).
-export const bitcoinNetwork = 'mainnet'
-export const ipcSocketLink = `${ipcDataDir}/node.sock`
+const testnetIpcVersion = '32.1:3'
+const testnetSetupMessage = i18n(
+  'Install or update Bitcoin (testnet4) to ${version} or later from ${url}',
+  {
+    version: testnetIpcVersion,
+    url: 'https://github.com/remcoros/bitcoind-testnet4-startos/releases',
+  },
+)
+
+// The pool does not check its payout address's network.
+export const bitcoinNetworks = {
+  mainnet: {
+    dependencyId: 'bitcoind',
+    dependency: {
+      description: bitcoinDescription,
+      metadata: {
+        title: 'Bitcoin',
+        icon: 'https://raw.githubusercontent.com/Start9Labs/bitcoin-core-startos/feec0b1dae42961a257948fe39b40caf8672fce1/dep-icon.svg',
+      },
+      versionRange: '>=31.0:12',
+    },
+    socketLink: `${ipcDataDir}/node.sock`,
+    addressPattern:
+      /^(?:[13][a-km-zA-HJ-NP-Z1-9]{25,39}|bc1[a-z0-9]{6,90}|BC1[A-Z0-9]{6,90})$/,
+    setup: {
+      install: i18n('Install Bitcoin.'),
+      update: i18n('Update Bitcoin to a version with IPC support.'),
+    },
+  },
+  testnet4: {
+    dependencyId: 'bitcoind-testnet',
+    dependency: {
+      description: bitcoinTestnetDescription,
+      metadata: {
+        title: 'Bitcoin (testnet4)',
+        icon: 'https://raw.githubusercontent.com/remcoros/bitcoind-testnet4-startos/93373ff2cc6808b72e0472893a7dcaa693babcc1/dep-icon.svg',
+      },
+      versionRange: `>=${testnetIpcVersion}`,
+    },
+    socketLink: `${ipcDataDir}/testnet4/node.sock`,
+    addressPattern:
+      /^(?:[mn2][a-km-zA-HJ-NP-Z1-9]{25,39}|tb1[a-z0-9]{6,90}|TB1[A-Z0-9]{6,90})$/,
+    setup: {
+      install: testnetSetupMessage,
+      update: testnetSetupMessage,
+    },
+  },
+} as const
+export type BitcoinNetwork = keyof typeof bitcoinNetworks
+export const defaultBitcoinNetwork: BitcoinNetwork = 'mainnet'
 
 // SRI's key encoding: base58check of the bare 32-byte secret, and of the
 // x-only public key behind a little-endian u16 version 1.
@@ -51,6 +95,7 @@ const base58check = createBase58check((data: Uint8Array) =>
 export function poolEnv(s: {
   authorityPublicKey: string
   authoritySecretKey: string
+  bitcoinNetwork: BitcoinNetwork
   jdsEnabled: boolean
 }) {
   return {
@@ -59,7 +104,7 @@ export function poolEnv(s: {
     POOL__AUTHORITY_SECRET_KEY: s.authoritySecretKey,
     POOL__MONITORING_ADDRESS: `0.0.0.0:${monitoringPort}`,
     POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__VERSION: '31',
-    POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__NETWORK: bitcoinNetwork,
+    POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__NETWORK: s.bitcoinNetwork,
     POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__DATA_DIR: ipcDataDir,
     ...(s.jdsEnabled ? { POOL__JDS__LISTEN_ADDRESS: `[::]:${jdsPort}` } : {}),
   }
