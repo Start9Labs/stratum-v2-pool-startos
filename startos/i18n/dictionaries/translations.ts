@@ -61,7 +61,7 @@ export default {
     48: 'La red en la que corre tu nodo Bitcoin.\n- Mainnet: la red Bitcoin real, con el servicio Bitcoin\n- Testnet4: la red de pruebas pública, cuyas monedas no tienen valor, con el servicio aparte Bitcoin (testnet4)',
     49: 'Mainnet',
     50: 'Testnet4',
-    87: 'Instala o actualiza Bitcoin (testnet4) a la versión ${version} o posterior desde ${url}',
+    87: 'Instala o actualiza Bitcoin (testnet4) desde ${url}: ${v31} o posterior en 31.x, o ${v32} o posterior',
   },
   de_DE: {
     0: 'Pool',
@@ -123,7 +123,7 @@ export default {
     48: 'Das Netzwerk, in dem dein Bitcoin-Node läuft.\n- Mainnet: das echte Bitcoin-Netzwerk, mit dem Dienst Bitcoin\n- Testnet4: das öffentliche Testnetzwerk, dessen Coins keinen Wert haben, mit dem separaten Dienst Bitcoin (testnet4)',
     49: 'Mainnet',
     50: 'Testnet4',
-    87: 'Installiere oder aktualisiere Bitcoin (testnet4) auf Version ${version} oder neuer von ${url}',
+    87: 'Installiere oder aktualisiere Bitcoin (testnet4) von ${url}: ${v31} oder neuer bei 31.x, oder ${v32} oder neuer',
   },
   pl_PL: {
     0: 'Pula',
@@ -185,7 +185,7 @@ export default {
     48: 'Sieć, w której działa twój węzeł Bitcoin.\n- Mainnet: prawdziwa sieć Bitcoin, z usługą Bitcoin\n- Testnet4: publiczna sieć testowa, której monety nie mają wartości, z osobną usługą Bitcoin (testnet4)',
     49: 'Mainnet',
     50: 'Testnet4',
-    87: 'Zainstaluj lub zaktualizuj Bitcoin (testnet4) do wersji ${version} lub nowszej z ${url}',
+    87: 'Zainstaluj lub zaktualizuj Bitcoin (testnet4) z ${url}: ${v31} lub nowszy w linii 31.x albo ${v32} lub nowszy',
   },
   fr_FR: {
     0: 'Pool',
@@ -247,6 +247,6 @@ export default {
     48: "Le réseau sur lequel tourne votre nœud Bitcoin.\n- Mainnet : le vrai réseau Bitcoin, avec le service Bitcoin\n- Testnet4 : le réseau de test public, dont les pièces n'ont aucune valeur, avec le service distinct Bitcoin (testnet4)",
     49: 'Mainnet',
     50: 'Testnet4',
-    87: 'Installez ou mettez à jour Bitcoin (testnet4) vers la version ${version} ou une version ultérieure depuis ${url}',
+    87: 'Installez ou mettez à jour Bitcoin (testnet4) depuis ${url} : ${v31} ou ultérieure en 31.x, ou ${v32} ou ultérieure',
   },
 } satisfies Record<string, LangDict>

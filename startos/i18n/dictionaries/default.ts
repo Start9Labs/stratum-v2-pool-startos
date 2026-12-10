@@ -69,7 +69,7 @@ const dict = {
   'The network your Bitcoin node runs on.\n- Mainnet: the real Bitcoin network, using the Bitcoin service\n- Testnet4: the public test network, whose coins have no value, using the separate Bitcoin (testnet4) service': 48,
   Mainnet: 49,
   Testnet4: 50,
-  'Install or update Bitcoin (testnet4) to ${version} or later from ${url}': 87,
+  'Install or update Bitcoin (testnet4) from ${url}: ${v31} or later on 31.x, or ${v32} or later': 87,
 } as const
 
 /**
