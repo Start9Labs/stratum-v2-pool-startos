@@ -22,7 +22,7 @@ Three interfaces are exposed: **Pool**, which miners connect to; **Job Declarati
 
 ## Getting set up
 
-This pool builds its blocks from your own node, so **install Bitcoin 31.0:12 or later first**, or, to run on testnet4, **Bitcoin (testnet4) 32.1:3 or later** from its [GitHub releases](https://github.com/remcoros/bitcoind-testnet4-startos/releases).
+This pool builds its blocks from your own node, so **install Bitcoin 31.0:12 or later first**, or, to run on testnet4, **Bitcoin (testnet4) 31.3:0 or later on 31.x, or 32.1:3 or later** from its [GitHub releases](https://github.com/remcoros/bitcoind-testnet4-startos/releases).
 
 1. Open the **Configure** task shown after install and choose the **Bitcoin Network** your node runs on, and enter the **Pool Payout Address** — the Bitcoin address on that network that receives blocks from miners who did not name their own. Adjust the pool signature, shares per minute, and Job Declaration Server toggle if you need to.
 2. Save. If Bitcoin's IPC socket is off, a task on Bitcoin asks you to enable it — complete it, then make sure Bitcoin is running.

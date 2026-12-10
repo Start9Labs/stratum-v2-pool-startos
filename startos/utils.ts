@@ -35,11 +35,14 @@ export function rewardAddressFromScript(script: string | undefined) {
   return match?.[1] ?? match?.[2]
 }
 
-const testnetIpcVersion = '32.1:3'
+// Bitcoin (testnet4) restored IPC in 31.3:0 and 32.1:3 (remcoros/bitcoind-testnet4-startos#20).
+// Its 32.x releases before 32.1:3 lack it.
+const testnetIpcVersions = { v31: '31.3:0', v32: '32.1:3' } as const
+const testnetIpcRange = `(>=${testnetIpcVersions.v31} && <32.0.0:0) || >=${testnetIpcVersions.v32}`
 const testnetSetupMessage = i18n(
-  'Install or update Bitcoin (testnet4) to ${version} or later from ${url}',
+  'Install or update Bitcoin (testnet4) from ${url}: ${v31} or later on 31.x, or ${v32} or later',
   {
-    version: testnetIpcVersion,
+    ...testnetIpcVersions,
     url: 'https://github.com/remcoros/bitcoind-testnet4-startos/releases',
   },
 )
@@ -72,7 +75,7 @@ export const bitcoinNetworks = {
         title: 'Bitcoin (testnet4)',
         icon: 'https://raw.githubusercontent.com/remcoros/bitcoind-testnet4-startos/93373ff2cc6808b72e0472893a7dcaa693babcc1/dep-icon.svg',
       },
-      versionRange: `>=${testnetIpcVersion}`,
+      versionRange: testnetIpcRange,
     },
     socketLink: `${ipcDataDir}/testnet4/node.sock`,
     addressPattern:
