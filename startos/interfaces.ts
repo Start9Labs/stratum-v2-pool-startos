@@ -17,6 +17,7 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
     poolPort,
     {
       protocol: null,
+      transport: 'tcp',
       addSsl: null,
       preferredExternalPort: poolPort,
       secure: { ssl: false },
@@ -64,6 +65,7 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
       jdsPort,
       {
         protocol: null,
+        transport: 'tcp',
         addSsl: null,
         preferredExternalPort: jdsPort,
         secure: { ssl: false },
