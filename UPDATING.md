@@ -39,5 +39,5 @@ Don't trust `pool_sv2 --version` to tell you what an image contains — upstream
 
    The log names the IPC socket path it resolved; check it matches the network's `socketLink` in `bitcoinNetworks` (`startos/utils.ts`), for testnet4 as well as mainnet.
 
-4. If upstream changes its Bitcoin IPC compatibility, update the schema version in `poolEnv` and the affected dependency's version range in `bitcoinNetworks` (`startos/utils.ts`).
+4. If upstream changes its Bitcoin IPC compatibility, update the affected dependency's version range in `bitcoinNetworks` (`startos/utils.ts`). The IPC version is the installed Bitcoin's Core major version (`bitcoinCoreMajor`); once upstream detects it itself, drop `POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__VERSION` from `poolEnv`.
 5. **Re-check the key encoding.** `generateAuthorityKeypair()` in `startos/utils.ts` reproduces `stratum-apps/src/key_utils/mod.rs`. If that module changes, confirm the generator still derives upstream's published example public key from its example secret key.

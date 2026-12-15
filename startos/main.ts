@@ -11,6 +11,7 @@ import {
   bitcoinNetworks,
   jdsPort,
   observePoolStdout,
+  bitcoinCoreMajor,
   poolEnv,
   poolPort,
   rewardAddressFromScript,
@@ -96,14 +97,11 @@ export const main = sdk.setupMain(async ({ effects }) => {
     readonly: true,
   })
 
-  const env = {
-    RUST_LOG: 'info',
-    ...poolEnv({
-      authorityPublicKey: store.authorityPublicKey,
-      authoritySecretKey: store.authoritySecretKey,
-      bitcoinNetwork: network,
-      jdsEnabled: pool.jdsEnabled,
-    }),
+  const poolSettings = {
+    authorityPublicKey: store.authorityPublicKey,
+    authoritySecretKey: store.authoritySecretKey,
+    bitcoinNetwork: network,
+    jdsEnabled: pool.jdsEnabled,
   }
   let poolReady = false
 
@@ -134,10 +132,22 @@ export const main = sdk.setupMain(async ({ effects }) => {
           poolReady = false
           // Bitcoin can replace its IPC directory between readiness checks.
           await subcontainer.mount(ipcMount)
+          const installed = (
+            await dependencies.check(effects, [dependencyId])
+          ).infoFor(dependencyId).result.installedVersion
+          if (!installed) {
+            throw new Error(`No installed Bitcoin version for ${dependencyId}`)
+          }
           return {
             command: ['/app/pool_sv2', '-c', '/data/pool.toml'],
             cwd: '/app',
-            env,
+            env: {
+              RUST_LOG: 'info',
+              ...poolEnv({
+                ...poolSettings,
+                coreMajor: bitcoinCoreMajor(installed),
+              }),
+            },
             onStdout: observePoolStdout(() => {
               poolReady = true
             }),

@@ -1,6 +1,7 @@
 import { createHash } from 'crypto'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
 import { createBase58check } from '@scure/base'
+import { ExtendedVersion } from '@start9labs/start-sdk'
 import { i18n } from './i18n'
 import { bitcoinDescription, bitcoinTestnetDescription } from './manifest/i18n'
 
@@ -95,10 +96,15 @@ const base58check = createBase58check((data: Uint8Array) =>
   createHash('sha256').update(data).digest(),
 )
 
+// Pool IPC must match the mounted node's Bitcoin Core major version.
+export const bitcoinCoreMajor = (packageVersion: string) =>
+  String(ExtendedVersion.parse(packageVersion).upstream.number[0])
+
 export function poolEnv(s: {
   authorityPublicKey: string
   authoritySecretKey: string
   bitcoinNetwork: BitcoinNetwork
+  coreMajor: string
   jdsEnabled: boolean
 }) {
   return {
@@ -106,7 +112,7 @@ export function poolEnv(s: {
     POOL__AUTHORITY_PUBLIC_KEY: s.authorityPublicKey,
     POOL__AUTHORITY_SECRET_KEY: s.authoritySecretKey,
     POOL__MONITORING_ADDRESS: `0.0.0.0:${monitoringPort}`,
-    POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__VERSION: '31',
+    POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__VERSION: s.coreMajor,
     POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__NETWORK: s.bitcoinNetwork,
     POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__DATA_DIR: ipcDataDir,
     ...(s.jdsEnabled ? { POOL__JDS__LISTEN_ADDRESS: `[::]:${jdsPort}` } : {}),

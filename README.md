@@ -116,7 +116,7 @@ The checks distinguish a bound listener from a pool that has received mining wor
 5. The package does not pass `--log-file`; logs go to the service log by default.
 6. The authority keypair is generated per install. Upstream's published example keypair is never used, so a miner following an upstream tutorial must take the key from Connection Info.
 7. Each downstream connection has one payout policy, bound by its first successful channel open. A later channel requesting different coinbase outputs is rejected with `incompatible-payout-mode`; miners sharing a translator connection must use the same policy.
-8. The package selects Bitcoin IPC schema 31. The embedded JDS validates declared jobs but cannot propagate solved blocks received through `PushSolution`: upstream requires Bitcoin IPC schema 32 for that path. This does not disable submission of solutions to the pool's own templates.
+8. The package selects the Bitcoin IPC schema matching the installed Bitcoin's Core major version. On Core 31, the embedded JDS validates declared jobs but cannot propagate solved blocks received through `PushSolution`: upstream requires Bitcoin IPC schema 32 for that path. This does not disable submission of solutions to the pool's own templates.
 
 ---
 

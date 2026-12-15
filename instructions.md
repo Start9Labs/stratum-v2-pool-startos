@@ -48,4 +48,4 @@ The **Pool Server** health check waits for the initial block template and previo
 - The pool supports Mainnet, using the Bitcoin service, and Testnet4, using the separate Bitcoin (testnet4) service. Signet and regtest aren't supported.
 - Bitcoin must run on this same server with IPC enabled; the pool cannot use a remote node.
 - The pool does not track or pay out shares. A block pays the address selected by the username of the miner that found it, in full or by the donation split that miner chose — there is no proportional payout across miners.
-- The Job Declaration Server validates jobs but cannot broadcast solved blocks sent through `PushSolution` with this package's Bitcoin IPC version 31. JD clients must broadcast their solved blocks through their own node. This restriction does not affect blocks mined from the pool's own templates.
+- With Bitcoin Core 31, the Job Declaration Server validates jobs but cannot broadcast solved blocks sent through `PushSolution`, so JD clients must broadcast their solved blocks through their own node. Bitcoin Core 32 has no such restriction, and neither do blocks mined from the pool's own templates.
