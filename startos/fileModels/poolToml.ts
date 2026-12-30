@@ -132,7 +132,7 @@ function removeRoots(
 
 const obsoleteResponderFields = ['authority_secret_key', 'cert_validity_sec']
 
-export function removeObsoleteResponderFields(config: Record<string, unknown>) {
+function removeObsoleteResponderFields(config: Record<string, unknown>) {
   return removeRoots(config, obsoleteResponderFields)
 }
 
@@ -143,11 +143,20 @@ export function migratePoolCredentials(effects: T.Effects) {
   )
 }
 
-export function withRewardScript(config: PoolSettings, script: string) {
-  const next = { ...config }
-  removeRoots(next, [rewardScriptKey])
-  next[rewardScriptKey] = script
-  return next
+/** Replaces Configure's fields without defaulting unrelated saved values. */
+export function savePoolSettings(
+  effects: T.Effects,
+  settings: Partial<PoolSettings>,
+  jdsEnabled: boolean,
+) {
+  return savedPoolToml.update(effects, (config) => {
+    const next = config ?? { ...poolDefaults }
+    removeRoots(next, Object.keys(settings))
+    Object.assign(next, settings)
+    removeObsoleteResponderFields(next)
+    setJdsEnabled(next, jdsEnabled)
+    return next
+  })
 }
 
 /** The JDS section enables its listener and StartOS interface. */
@@ -158,11 +167,10 @@ export function hasJdsConfig(config: Record<string, unknown>) {
   })
 }
 
-export function withJdsEnabled(config: PoolSettings, enabled: boolean) {
-  if (enabled) return hasJdsConfig(config) ? config : { ...config, jds: {} }
-  const next = { ...config }
-  removeRoots(next, ['jds'])
-  return next
+function setJdsEnabled(config: Record<string, unknown>, enabled: boolean) {
+  if (enabled && hasJdsConfig(config)) return
+  removeRoots(config, ['jds'])
+  if (enabled) config.jds = {}
 }
 
 export function poolMiningSettings(config: PoolSettings): PoolSettings {
@@ -191,10 +199,9 @@ export function poolMiningSettings(config: PoolSettings): PoolSettings {
         break
     }
   }
-  return withJdsEnabled(
-    { ...mining, template_provider_type: { BitcoinCoreIpc: ipc } },
-    hasJdsConfig(config),
-  )
+  mining.template_provider_type = { BitcoinCoreIpc: ipc }
+  setJdsEnabled(mining, hasJdsConfig(config))
+  return mining
 }
 
 function watchPoolToml<A>(
