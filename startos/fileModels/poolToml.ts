@@ -17,7 +17,6 @@ const rewardScriptKey = 'coinbase_reward_script'
 
 // Mining settings only; the host's settings, keypair included, come from poolEnv.
 const shape = z.looseObject({
-  cert_validity_sec: z.number().int().catch(3600),
   [rewardScriptKey]: z.string().catch(''),
   server_id: z.number().int().catch(1),
   pool_signature: z.string().catch('Stratum V2 Pool on StartOS'),
@@ -105,6 +104,7 @@ export function poolMiningSettings(config: PoolSettings): PoolSettings {
   removeRoots(mining, [
     'authority_public_key',
     'authority_secret_key',
+    'cert_validity_sec',
     'listen_address',
     'monitoring_address',
     'template_provider_type',

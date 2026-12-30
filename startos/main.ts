@@ -10,10 +10,8 @@ import {
   bitcoindSocketName,
   bitcoinNetworks,
   jdsPort,
-  observePoolStdout,
-  bitcoinCoreMajor,
   poolEnv,
-  poolPort,
+  readPoolState,
   rewardAddressFromScript,
   type BitcoinNetwork,
 } from './utils'
@@ -23,7 +21,11 @@ type BitcoinManifest = Omit<typeof bitcoinManifest, 'id'> & {
   id: (typeof bitcoinNetworks)[BitcoinNetwork]['dependencyId']
 }
 
-async function bitcoinReady(effects: T.Effects, network: BitcoinNetwork) {
+async function bitcoinReady(
+  effects: T.Effects,
+  network: BitcoinNetwork,
+  signal: AbortSignal,
+) {
   const { dependencyId: id, setup } = bitcoinNetworks[network]
   const deps = await dependencies.check(effects, [id])
   const notReady = (message: string) => ({
@@ -49,6 +51,12 @@ async function bitcoinReady(effects: T.Effects, network: BitcoinNetwork) {
     return notReady(i18n("Complete Bitcoin's task to enable IPC."))
   }
   if (!deps.satisfied(id)) {
+    return notReady(i18n('Waiting for Bitcoin to be ready.'))
+  }
+  // The pool retries on its own but keeps the IPC directory mounted at launch,
+  // which Bitcoin can replace. Failing here relaunches it with the current one.
+  const pool = await readPoolState(signal)
+  if (pool?.reason === 'template_provider_unreachable') {
     return notReady(i18n('Waiting for Bitcoin to be ready.'))
   }
   return { result: 'success' as const, message: i18n('Bitcoin is ready') }
@@ -103,13 +111,12 @@ export const main = sdk.setupMain(async ({ effects }) => {
     bitcoinNetwork: network,
     jdsEnabled: pool.jdsEnabled,
   }
-  let poolReady = false
 
   const daemons = sdk.Daemons.of(effects)
     .addHealthCheck('bitcoin', {
       ready: {
         display: i18n('Bitcoin'),
-        fn: () => bitcoinReady(effects, network),
+        fn: (signal) => bitcoinReady(effects, network, signal),
       },
       requires: [],
     })
@@ -129,50 +136,35 @@ export const main = sdk.setupMain(async ({ effects }) => {
       subcontainer: sub,
       exec: {
         fn: async (subcontainer) => {
-          poolReady = false
-          // Bitcoin can replace its IPC directory between readiness checks.
+          // Bitcoin can replace its IPC directory between launches.
           await subcontainer.mount(ipcMount)
-          const installed = (
-            await dependencies.check(effects, [dependencyId])
-          ).infoFor(dependencyId).result.installedVersion
-          if (!installed) {
-            throw new Error(`No installed Bitcoin version for ${dependencyId}`)
-          }
           return {
             command: ['/app/pool_sv2', '-c', '/data/pool.toml'],
             cwd: '/app',
-            env: {
-              RUST_LOG: 'info',
-              ...poolEnv({
-                ...poolSettings,
-                coreMajor: bitcoinCoreMajor(installed),
-              }),
-            },
-            onStdout: observePoolStdout(() => {
-              poolReady = true
-            }),
-            onStderr: (chunk: Buffer | string) => {
-              process.stderr.write(chunk)
-            },
+            env: { RUST_LOG: 'info', ...poolEnv(poolSettings) },
           }
         },
       },
       ready: {
         display: i18n('Pool Server'),
         gracePeriod: 30_000,
-        fn: async () => {
-          const listening = await sdk.healthCheck.checkPortListening(
-            effects,
-            poolPort,
-            {
-              successMessage: i18n('The pool is serving work'),
-              errorMessage: i18n('The pool is not serving work'),
-            },
-          )
-          if (listening.result !== 'success' || poolReady) return listening
+        fn: async (signal) => {
+          const state = await readPoolState(signal)
+          if (state?.ready) {
+            return {
+              result: 'success',
+              message: i18n('The pool is serving work'),
+            }
+          }
+          if (state?.reason === 'starting') {
+            return {
+              result: 'loading',
+              message: i18n('Waiting for a block template from Bitcoin'),
+            }
+          }
           return {
-            result: 'loading',
-            message: i18n('Waiting for a block template from Bitcoin'),
+            result: 'failure',
+            message: i18n('The pool is not serving work'),
           }
         },
       },
