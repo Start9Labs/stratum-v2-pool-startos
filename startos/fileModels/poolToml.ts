@@ -60,16 +60,56 @@ function parsePoolToml(raw: string) {
   }
 }
 
-const tomlCodec = { onRead: parsePoolToml, onWrite: toml.writeData }
+// The payout key keeps its spelling: startup refuses any other than the exact one.
+const caseInsensitiveKeys = Object.keys(shape.shape).filter(
+  (key) => key !== rewardScriptKey,
+)
+
+function withExactKeys(table: Record<string, unknown>, names: string[]) {
+  const exact = { ...table }
+  for (const name of names) {
+    if (Object.hasOwn(exact, name)) continue
+    const key = Object.keys(exact).find(
+      (key) => key.toLowerCase() === name.toLowerCase(),
+    )
+    if (key === undefined) continue
+    exact[name] = exact[key]
+    delete exact[key]
+  }
+  return exact
+}
+
+/** Upstream ignores key case; a default beside another spelling sets it twice. */
+function withModelKeys(config: Record<string, unknown>) {
+  const mining = withExactKeys(config, caseInsensitiveKeys)
+  const provider = savedPoolShape.safeParse(mining.template_provider_type)
+  if (!provider.success) return mining
+  const variants = withExactKeys(
+    provider.data,
+    Object.keys(templateProvider.shape),
+  )
+  const ipc = savedPoolShape.safeParse(variants.BitcoinCoreIpc)
+  if (ipc.success) {
+    variants.BitcoinCoreIpc = withExactKeys(
+      ipc.data,
+      Object.keys(ipcTuning.shape),
+    )
+  }
+  return { ...mining, template_provider_type: variants }
+}
+
 export const poolToml = FileHelper.string<PoolSettings, unknown>(
   toml.path,
   shape,
-  tomlCodec,
+  {
+    onRead: (raw) => withModelKeys(parsePoolToml(raw)),
+    onWrite: toml.writeData,
+  },
 )
 const savedPoolToml = FileHelper.string<Record<string, unknown>, unknown>(
   toml.path,
   savedPoolShape,
-  tomlCodec,
+  { onRead: parsePoolToml, onWrite: toml.writeData },
 )
 
 // Upstream interprets top-level keys as case-insensitive paths.
