@@ -99,8 +99,8 @@ const base58check = createBase58check((data: Uint8Array) =>
 const daySecs = 24 * 60 * 60
 
 /**
- * A new static key and the certificate the authority key signs for it.
- * An expired certificate stops the pool from mining until it is relaunched.
+ * A new static key and its certificate under the installed authority key.
+ * Certificate expiry rejects new handshakes until the pool is relaunched.
  */
 export function issueStaticKey(authoritySecretKey: string) {
   const secret = secp256k1.utils.randomSecretKey()
@@ -120,6 +120,7 @@ export function issueStaticKey(authoritySecretKey: string) {
   }
 }
 
+/** Keeps the authority secret key out of the pool subcontainer. */
 export function poolEnv(s: {
   authorityPublicKey: string
   authoritySecretKey: string
@@ -143,7 +144,7 @@ export function generateAuthorityKeypair() {
   const secret = secp256k1.utils.randomSecretKey()
   const versioned = new Uint8Array(34)
   versioned[0] = 1
-  versioned.set(secp256k1.getPublicKey(secret, true).subarray(1), 2)
+  versioned.set(schnorr.getPublicKey(secret), 2)
   return {
     secretKey: base58check.encode(secret),
     publicKey: base58check.encode(versioned),
@@ -155,13 +156,12 @@ const poolStateShape = z.object({
   reason: z.string().nullable(),
 })
 
-/** Null while the pool's monitoring API does not answer. */
-export async function readPoolState(signal?: AbortSignal) {
-  const deadline = AbortSignal.timeout(1000)
+/** Null without a usable state from the monitoring API. */
+export async function readPoolState(signal: AbortSignal) {
   try {
     const response = await fetch(
       `http://127.0.0.1:${monitoringPort}/api/v1/state`,
-      { signal: signal ? AbortSignal.any([signal, deadline]) : deadline },
+      { signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]) },
     )
     return poolStateShape.parse(await response.json())
   } catch {

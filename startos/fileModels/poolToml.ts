@@ -36,9 +36,10 @@ export const poolDefaults = shape.parse({})
 
 type PoolSettings = z.infer<typeof shape>
 
+const savedPoolShape = z.looseObject({})
 const toml = FileHelper.toml(
   { base: sdk.volumes.main, subpath: 'pool.toml' },
-  shape,
+  savedPoolShape,
 )
 
 class InvalidPoolToml extends Error {
@@ -59,10 +60,16 @@ function parsePoolToml(raw: string) {
   }
 }
 
+const tomlCodec = { onRead: parsePoolToml, onWrite: toml.writeData }
 export const poolToml = FileHelper.string<PoolSettings, unknown>(
   toml.path,
   shape,
-  { onRead: parsePoolToml, onWrite: toml.writeData },
+  tomlCodec,
+)
+const savedPoolToml = FileHelper.string<Record<string, unknown>, unknown>(
+  toml.path,
+  savedPoolShape,
+  tomlCodec,
 )
 
 // Upstream interprets top-level keys as case-insensitive paths.
@@ -70,10 +77,30 @@ function rootKey(key: string) {
   return key.split(/\.|\[/, 1)[0].toLowerCase()
 }
 
-function removeRoots(config: Record<string, unknown>, roots: string[]) {
+function removeRoots(
+  config: Record<string, unknown>,
+  roots: readonly string[],
+) {
+  let removed = false
   for (const key of Object.keys(config)) {
-    if (roots.includes(rootKey(key))) delete config[key]
+    if (!roots.includes(rootKey(key))) continue
+    delete config[key]
+    removed = true
   }
+  return removed
+}
+
+const obsoleteResponderFields = ['authority_secret_key', 'cert_validity_sec']
+
+export function removeObsoleteResponderFields(config: Record<string, unknown>) {
+  return removeRoots(config, obsoleteResponderFields)
+}
+
+/** Keeps other TOML values intact without applying Configure defaults. */
+export function migratePoolCredentials(effects: T.Effects) {
+  return savedPoolToml.update(effects, (config) =>
+    config && removeObsoleteResponderFields(config) ? config : null,
+  )
 }
 
 export function withRewardScript(config: PoolSettings, script: string) {
@@ -103,8 +130,7 @@ export function poolMiningSettings(config: PoolSettings): PoolSettings {
   const ipc = { ...config.template_provider_type.BitcoinCoreIpc }
   removeRoots(mining, [
     'authority_public_key',
-    'authority_secret_key',
-    'cert_validity_sec',
+    ...obsoleteResponderFields,
     'listen_address',
     'monitoring_address',
     'template_provider_type',

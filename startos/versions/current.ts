@@ -1,5 +1,5 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
-import { poolMiningSettings, poolToml } from '../fileModels/poolToml'
+import { migratePoolCredentials } from '../fileModels/poolToml'
 
 export const current = VersionInfo.of({
   version: '0.10.0:0',
@@ -52,10 +52,7 @@ export const current = VersionInfo.of({
   },
   migrations: {
     up: async ({ effects }) => {
-      await poolToml.update(
-        effects,
-        (config) => config && poolMiningSettings(config),
-      )
+      await migratePoolCredentials(effects)
     },
     down: IMPOSSIBLE,
   },

@@ -2,6 +2,7 @@ import {
   hasJdsConfig,
   poolDefaults,
   poolToml,
+  removeObsoleteResponderFields,
   withJdsEnabled,
   withRewardScript,
 } from '../fileModels/poolToml'
@@ -141,15 +142,17 @@ export const configure = sdk.Action.withInput(
     }
     const { coinbase_reward_script: rewardScript, ...settings } =
       toPoolSettings(input)
-    await poolToml.update(effects, (config) =>
-      withJdsEnabled(
+    await poolToml.update(effects, (config) => {
+      const next = withJdsEnabled(
         withRewardScript(
           { ...(config ?? poolDefaults), ...settings },
           rewardScript,
         ),
         input.jdsEnabled,
-      ),
-    )
+      )
+      removeObsoleteResponderFields(next)
+      return next
+    })
     await storeJson.merge(effects, { bitcoinNetwork: input.bitcoinNetwork })
     await sdk.action.clearTask(effects, requireConfigureReplayId)
   },
