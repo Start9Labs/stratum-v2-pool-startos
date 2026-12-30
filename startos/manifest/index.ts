@@ -13,7 +13,7 @@ export const manifest = setupManifest({
   volumes: ['main', 'startos'],
   images: {
     pool: {
-      source: { dockerTag: 'stratumv2/pool_sv2:v0.9.2' },
+      source: { dockerTag: 'stratumv2/pool_sv2:v0.10.0' },
       arch: ['x86_64', 'aarch64'],
       emulateMissing: false,
     },

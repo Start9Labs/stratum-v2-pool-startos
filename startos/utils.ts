@@ -1,7 +1,7 @@
 import { createHash } from 'crypto'
-import { secp256k1 } from '@noble/curves/secp256k1.js'
+import { schnorr, secp256k1 } from '@noble/curves/secp256k1.js'
 import { createBase58check } from '@scure/base'
-import { ExtendedVersion } from '@start9labs/start-sdk'
+import { z } from '@start9labs/start-sdk'
 import { i18n } from './i18n'
 import { bitcoinDescription, bitcoinTestnetDescription } from './manifest/i18n'
 
@@ -96,23 +96,44 @@ const base58check = createBase58check((data: Uint8Array) =>
   createHash('sha256').update(data).digest(),
 )
 
-// Pool IPC must match the mounted node's Bitcoin Core major version.
-export const bitcoinCoreMajor = (packageVersion: string) =>
-  String(ExtendedVersion.parse(packageVersion).upstream.number[0])
+const daySecs = 24 * 60 * 60
 
+/**
+ * A new static key and its certificate under the installed authority key.
+ * Certificate expiry rejects new handshakes until the pool is relaunched.
+ */
+export function issueStaticKey(authoritySecretKey: string) {
+  const secret = secp256k1.utils.randomSecretKey()
+  const now = Math.floor(Date.now() / 1000)
+  // Little-endian u16 version 0, u32 valid_from and u32 not_valid_after.
+  const header = Buffer.alloc(10)
+  header.writeUInt32LE(now - daySecs, 2)
+  header.writeUInt32LE(now + 3650 * daySecs, 6)
+  const digest = createHash('sha256')
+    .update(header)
+    .update(schnorr.getPublicKey(secret))
+    .digest()
+  const signature = schnorr.sign(digest, base58check.decode(authoritySecretKey))
+  return {
+    staticPrivateKey: base58check.encode(secret),
+    certificate: base58check.encode(Uint8Array.from([...header, ...signature])),
+  }
+}
+
+/** Keeps the authority secret key out of the pool subcontainer. */
 export function poolEnv(s: {
   authorityPublicKey: string
   authoritySecretKey: string
   bitcoinNetwork: BitcoinNetwork
-  coreMajor: string
   jdsEnabled: boolean
 }) {
+  const { staticPrivateKey, certificate } = issueStaticKey(s.authoritySecretKey)
   return {
     POOL__LISTEN_ADDRESS: `[::]:${poolPort}`,
     POOL__AUTHORITY_PUBLIC_KEY: s.authorityPublicKey,
-    POOL__AUTHORITY_SECRET_KEY: s.authoritySecretKey,
+    POOL__STATIC_PRIVATE_KEY: staticPrivateKey,
+    POOL__CERTIFICATE: certificate,
     POOL__MONITORING_ADDRESS: `0.0.0.0:${monitoringPort}`,
-    POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__VERSION: s.coreMajor,
     POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__NETWORK: s.bitcoinNetwork,
     POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__DATA_DIR: ipcDataDir,
     ...(s.jdsEnabled ? { POOL__JDS__LISTEN_ADDRESS: `[::]:${jdsPort}` } : {}),
@@ -123,21 +144,27 @@ export function generateAuthorityKeypair() {
   const secret = secp256k1.utils.randomSecretKey()
   const versioned = new Uint8Array(34)
   versioned[0] = 1
-  versioned.set(secp256k1.getPublicKey(secret, true).subarray(1), 2)
+  versioned.set(schnorr.getPublicKey(secret), 2)
   return {
     secretKey: base58check.encode(secret),
     publicKey: base58check.encode(versioned),
   }
 }
 
-export function observePoolStdout(onReady: () => void) {
-  const readyMessage =
-    'Required template data received, ready to accept connections'
-  let tail = ''
-  return (chunk: Buffer | string) => {
-    process.stdout.write(chunk)
-    const text = tail + chunk.toString()
-    if (text.includes(readyMessage)) onReady()
-    tail = text.slice(-(readyMessage.length - 1))
+const poolStateShape = z.object({
+  ready: z.boolean(),
+  reason: z.string().nullable(),
+})
+
+/** Null without a usable state from the monitoring API. */
+export async function readPoolState(signal: AbortSignal) {
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${monitoringPort}/api/v1/state`,
+      { signal: AbortSignal.any([signal, AbortSignal.timeout(1000)]) },
+    )
+    return poolStateShape.parse(await response.json())
+  } catch {
+    return null
   }
 }

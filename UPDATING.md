@@ -27,9 +27,10 @@ Don't trust `pool_sv2 --version` to tell you what an image contains — upstream
 
    - `pool-apps/pool/src/lib/config.rs` — `PoolConfig`
    - `pool-apps/jd-server/src/lib/config.rs` — `JDSPartialConfig`, the `[jds]` section
-   - `stratum-apps/src/tp_type.rs` — `TemplateProviderType`, including which Bitcoin Core IPC versions it accepts
+   - `stratum-apps/src/network_helpers/responder_credentials.rs` — `ResponderCredentials`, the server's keys and the fields it refuses
+   - `stratum-apps/src/tp_type.rs` — `TemplateProviderType`
 
-3. **Validate the package's config against the new binary** before opening a PR. Use a Configure-written `pool.toml` and a temporary `pool.env` with the host settings from `poolEnv` (`startos/utils.ts`). Run with `[jds]` and `POOL__JDS__LISTEN_ADDRESS`, then without either. The binary parses the whole file before opening a socket, so `CannotConnectToUnixSocket` means the config was accepted:
+3. **Validate the package's config against the new binary** before opening a PR. Use a Configure-written `pool.toml` and a temporary `pool.env` with the host settings from `poolEnv` (`startos/utils.ts`). Run with `[jds]` and `POOL__JDS__LISTEN_ADDRESS`, then without either. The binary parses the whole file before opening a socket, so `CannotConnectToUnixSocket` means the config was accepted. The pool then keeps retrying until it is stopped:
 
    ```sh
    docker run --rm --network none --entrypoint /app/pool_sv2 \
@@ -39,5 +40,6 @@ Don't trust `pool_sv2 --version` to tell you what an image contains — upstream
 
    The log names the IPC socket path it resolved; check it matches the network's `socketLink` in `bitcoinNetworks` (`startos/utils.ts`), for testnet4 as well as mainnet.
 
-4. If upstream changes its Bitcoin IPC compatibility, update the affected dependency's version range in `bitcoinNetworks` (`startos/utils.ts`). The IPC version is the installed Bitcoin's Core major version (`bitcoinCoreMajor`); once upstream detects it itself, drop `POOL__TEMPLATE_PROVIDER_TYPE__BITCOINCOREIPC__VERSION` from `poolEnv`.
-5. **Re-check the key encoding.** `generateAuthorityKeypair()` in `startos/utils.ts` reproduces `stratum-apps/src/key_utils/mod.rs`. If that module changes, confirm the generator still derives upstream's published example public key from its example secret key.
+4. If upstream changes its Bitcoin IPC compatibility, update the affected dependency's version range in `bitcoinNetworks` (`startos/utils.ts`). Upstream detects the node's version on every connection; `bitcoin-core-sv2` lists the ones it accepts.
+5. **Re-check the key and certificate encoding.** `generateAuthorityKeypair()` and `issueStaticKey()` in `startos/utils.ts` reproduce `stratum-apps/src/key_utils/` and the `noise_sv2` crate's `signature_message.rs`. If either changes, confirm the generator still derives upstream's published example public key from its example secret key. The run in step 3 checks the certificate: the pool verifies it against `POOL__AUTHORITY_PUBLIC_KEY` at startup.
+6. **Re-check `/api/v1/state`.** The health checks in `startos/main.ts` read `ready` and the reasons `starting` and `template_provider_unreachable`, and upstream does not promise a stable monitoring API. The authority is `stratum-apps/src/app_state.rs`.

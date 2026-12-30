@@ -17,7 +17,6 @@ const rewardScriptKey = 'coinbase_reward_script'
 
 // Mining settings only; the host's settings, keypair included, come from poolEnv.
 const shape = z.looseObject({
-  cert_validity_sec: z.number().int().catch(3600),
   [rewardScriptKey]: z.string().catch(''),
   server_id: z.number().int().catch(1),
   pool_signature: z.string().catch('Stratum V2 Pool on StartOS'),
@@ -37,9 +36,10 @@ export const poolDefaults = shape.parse({})
 
 type PoolSettings = z.infer<typeof shape>
 
+const savedPoolShape = z.looseObject({})
 const toml = FileHelper.toml(
   { base: sdk.volumes.main, subpath: 'pool.toml' },
-  shape,
+  savedPoolShape,
 )
 
 class InvalidPoolToml extends Error {
@@ -60,9 +60,55 @@ function parsePoolToml(raw: string) {
   }
 }
 
+// The payout key keeps its spelling: startup refuses any other than the exact one.
+const caseInsensitiveKeys = Object.keys(shape.shape).filter(
+  (key) => key !== rewardScriptKey,
+)
+
+function withExactKeys(table: Record<string, unknown>, names: string[]) {
+  const exact = { ...table }
+  for (const name of names) {
+    if (Object.hasOwn(exact, name)) continue
+    const key = Object.keys(exact).find(
+      (key) => key.toLowerCase() === name.toLowerCase(),
+    )
+    if (key === undefined) continue
+    exact[name] = exact[key]
+    delete exact[key]
+  }
+  return exact
+}
+
+/** Upstream ignores key case; a default beside another spelling sets it twice. */
+function withModelKeys(config: Record<string, unknown>) {
+  const mining = withExactKeys(config, caseInsensitiveKeys)
+  const provider = savedPoolShape.safeParse(mining.template_provider_type)
+  if (!provider.success) return mining
+  const variants = withExactKeys(
+    provider.data,
+    Object.keys(templateProvider.shape),
+  )
+  const ipc = savedPoolShape.safeParse(variants.BitcoinCoreIpc)
+  if (ipc.success) {
+    variants.BitcoinCoreIpc = withExactKeys(
+      ipc.data,
+      Object.keys(ipcTuning.shape),
+    )
+  }
+  return { ...mining, template_provider_type: variants }
+}
+
 export const poolToml = FileHelper.string<PoolSettings, unknown>(
   toml.path,
   shape,
+  {
+    onRead: (raw) => withModelKeys(parsePoolToml(raw)),
+    onWrite: toml.writeData,
+  },
+)
+const savedPoolToml = FileHelper.string<Record<string, unknown>, unknown>(
+  toml.path,
+  savedPoolShape,
   { onRead: parsePoolToml, onWrite: toml.writeData },
 )
 
@@ -71,17 +117,46 @@ function rootKey(key: string) {
   return key.split(/\.|\[/, 1)[0].toLowerCase()
 }
 
-function removeRoots(config: Record<string, unknown>, roots: string[]) {
+function removeRoots(
+  config: Record<string, unknown>,
+  roots: readonly string[],
+) {
+  let removed = false
   for (const key of Object.keys(config)) {
-    if (roots.includes(rootKey(key))) delete config[key]
+    if (!roots.includes(rootKey(key))) continue
+    delete config[key]
+    removed = true
   }
+  return removed
 }
 
-export function withRewardScript(config: PoolSettings, script: string) {
-  const next = { ...config }
-  removeRoots(next, [rewardScriptKey])
-  next[rewardScriptKey] = script
-  return next
+const obsoleteResponderFields = ['authority_secret_key', 'cert_validity_sec']
+
+function removeObsoleteResponderFields(config: Record<string, unknown>) {
+  return removeRoots(config, obsoleteResponderFields)
+}
+
+/** Keeps other TOML values intact without applying Configure defaults. */
+export function migratePoolCredentials(effects: T.Effects) {
+  return savedPoolToml.update(effects, (config) =>
+    config && removeObsoleteResponderFields(config) ? config : null,
+  )
+}
+
+/** Replaces Configure's fields without defaulting unrelated saved values. */
+export function savePoolSettings(
+  effects: T.Effects,
+  settings: Partial<PoolSettings>,
+  jdsEnabled: boolean,
+) {
+  return savedPoolToml.update(effects, (config) => {
+    const next = config ?? { ...poolDefaults }
+    removeRoots(next, Object.keys(settings))
+    Object.assign(next, settings)
+    removeObsoleteResponderFields(next)
+    setJdsEnabled(next, jdsEnabled)
+    return next
+  })
 }
 
 /** The JDS section enables its listener and StartOS interface. */
@@ -92,11 +167,10 @@ export function hasJdsConfig(config: Record<string, unknown>) {
   })
 }
 
-export function withJdsEnabled(config: PoolSettings, enabled: boolean) {
-  if (enabled) return hasJdsConfig(config) ? config : { ...config, jds: {} }
-  const next = { ...config }
-  removeRoots(next, ['jds'])
-  return next
+function setJdsEnabled(config: Record<string, unknown>, enabled: boolean) {
+  if (enabled && hasJdsConfig(config)) return
+  removeRoots(config, ['jds'])
+  if (enabled) config.jds = {}
 }
 
 export function poolMiningSettings(config: PoolSettings): PoolSettings {
@@ -104,7 +178,7 @@ export function poolMiningSettings(config: PoolSettings): PoolSettings {
   const ipc = { ...config.template_provider_type.BitcoinCoreIpc }
   removeRoots(mining, [
     'authority_public_key',
-    'authority_secret_key',
+    ...obsoleteResponderFields,
     'listen_address',
     'monitoring_address',
     'template_provider_type',
@@ -125,10 +199,9 @@ export function poolMiningSettings(config: PoolSettings): PoolSettings {
         break
     }
   }
-  return withJdsEnabled(
-    { ...mining, template_provider_type: { BitcoinCoreIpc: ipc } },
-    hasJdsConfig(config),
-  )
+  mining.template_provider_type = { BitcoinCoreIpc: ipc }
+  setJdsEnabled(mining, hasJdsConfig(config))
+  return mining
 }
 
 function watchPoolToml<A>(

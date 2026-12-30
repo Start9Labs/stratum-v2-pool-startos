@@ -2,8 +2,7 @@ import {
   hasJdsConfig,
   poolDefaults,
   poolToml,
-  withJdsEnabled,
-  withRewardScript,
+  savePoolSettings,
 } from '../fileModels/poolToml'
 import { i18n } from '../i18n'
 import { requireConfigureReplayId } from '../init/taskRequireConfigure'
@@ -139,17 +138,7 @@ export const configure = sdk.Action.withInput(
         i18n('Must be a Bitcoin address on the selected network.'),
       )
     }
-    const { coinbase_reward_script: rewardScript, ...settings } =
-      toPoolSettings(input)
-    await poolToml.update(effects, (config) =>
-      withJdsEnabled(
-        withRewardScript(
-          { ...(config ?? poolDefaults), ...settings },
-          rewardScript,
-        ),
-        input.jdsEnabled,
-      ),
-    )
+    await savePoolSettings(effects, toPoolSettings(input), input.jdsEnabled)
     await storeJson.merge(effects, { bitcoinNetwork: input.bitcoinNetwork })
     await sdk.action.clearTask(effects, requireConfigureReplayId)
   },
